@@ -332,8 +332,8 @@ mod tests {
 
     #[test]
     fn test_redact_secrets_and_home() {
-        let text = "export TOKEN=abc123\nusing ghp_ABCDEFGHIJKLMNOPQRSTUV in /home/example/proj\npassword=hunter2 ok";
-        let out = redact(text, Some("/home/example"));
+        let text = "export TOKEN=abc123\nusing ghp_ABCDEFGHIJKLMNOPQRSTUV in /home/dev/proj\npassword=hunter2 ok";
+        let out = redact(text, Some("/home/dev"));
         assert_eq!(
             out,
             "export TOKEN=[redacted]\nusing [redacted] in ~/proj\npassword=[redacted] ok"

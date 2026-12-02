@@ -81,7 +81,7 @@ resources="$app_dir/Contents/Resources"
 executables="$app_dir/Contents/MacOS"
 
 # -j 1 por padrão por causa do consumo de memória do LTO.
-build_args=(--release --bins -j "${CARGO_BUILD_JOBS:-1}")
+build_args=(--locked --release --bins -j "${CARGO_BUILD_JOBS:-1}")
 if [[ "$mode" == --developer-id ]]; then
   build_args+=(--features macos-notarized)
 fi

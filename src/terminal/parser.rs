@@ -2089,15 +2089,15 @@ mod tests {
     #[test]
     fn test_osc_title_and_cwd() {
         let mut grid = Grid::new(10, 2);
-        feed(&mut grid, b"\x1b]2;diogo@pc1: ~/x;y\x07");
-        assert_eq!(grid.title(), Some("diogo@pc1: ~/x;y"));
+        feed(&mut grid, b"\x1b]2;dev@workstation: ~/x;y\x07");
+        assert_eq!(grid.title(), Some("dev@workstation: ~/x;y"));
         feed(
             &mut grid,
-            b"\x1b]7;file://example.invalid/home/example/meu%20projeto\x1b\\",
+            b"\x1b]7;file://workstation/home/dev/meu%20projeto\x1b\\",
         );
         assert_eq!(
             grid.working_dir(),
-            Some(std::path::Path::new("/home/example/meu projeto"))
+            Some(std::path::Path::new("/home/dev/meu projeto"))
         );
         feed(&mut grid, b"\x1b]0;\x07");
         assert_eq!(grid.title(), None);

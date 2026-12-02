@@ -505,12 +505,12 @@ mod tests {
     fn test_parse_agent_key_line_formats() {
         let c = client("x");
         let k = c
-            .parse_agent_key_line("256 SHA256:abcDEF diogo@pc1 (ED25519)")
+            .parse_agent_key_line("256 SHA256:abcDEF dev@workstation (ED25519)")
             .unwrap();
         assert_eq!(k.key_type, KeyType::Ed25519);
         assert_eq!(k.bits, 256);
         assert_eq!(k.fingerprint.sha256, "abcDEF");
-        assert_eq!(k.comment.as_deref(), Some("diogo@pc1"));
+        assert_eq!(k.comment.as_deref(), Some("dev@workstation"));
 
         let k = c
             .parse_agent_key_line("4096 SHA256:zzz chave de deploy (RSA)")

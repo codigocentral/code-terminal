@@ -474,6 +474,11 @@ impl Pty {
         self.pid
     }
 
+    /// Observa o processo para encerrar pedidos locais de autenticação.
+    pub(crate) fn running_flag(&self) -> std::sync::Weak<AtomicBool> {
+        Arc::downgrade(&self.running)
+    }
+
     /// Verifica se o processo ainda está rodando
     pub fn is_running(&self) -> bool {
         // Primeiro verifica a flag

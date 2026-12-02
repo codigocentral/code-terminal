@@ -48,7 +48,9 @@ O instalador (`packaging\windows\code-terminal.nsi`):
   aberto e troca os arquivos.
 
 Na CI, o job manual `package:windows` gera os dois arquivos na VM de build
-(`scripts/ci/test-windows-vm.sh package`) e os deixa no job por 7 dias. Ate
+(`scripts/ci/test-windows-vm.sh package`) e os deixa no job por 7 dias. Antes
+de entregar, ele instala o `setup.exe` na VM, confere binarios, licenca,
+registro, atalho e `PATH`, renderiza uma sessao e desinstala. Ate
 21/11/2026 o instalador era um `.msi` pelo WiX (dotnet); foi trocado por NSIS
 para nao exigir o .NET na VM.
 
@@ -85,6 +87,13 @@ Comando:
 chmod +x scripts/build-linux-installer.sh
 ./scripts/build-linux-installer.sh
 ```
+
+Na CI, o job manual `package:linux` gera o `.deb` e o `.tar.gz` (com LTO
+desligado, por causa da memoria do runner) e o `smoke:linux` instala o `.deb`
+em Debian 12 e Ubuntu 24.04, renderiza uma sessao e remove o pacote.
+
+Os scripts de empacotamento compilam com `--locked`: o `Cargo.lock` e
+versionado e precisa ser atualizado junto com o `Cargo.toml`.
 
 Instalacao do `.deb`:
 
@@ -134,8 +143,12 @@ Atualizacao correta:
 
 ### Distribuição direta e Gatekeeper
 
-O DMG Developer ID é o instalador para abrir no Finder e arrastar o app
-para Aplicativos. O script assina o app e os auxiliares com Hardened Runtime,
+Abra o DMG notarizado no Finder e arraste **Code Terminal** para **Aplicativos**.
+Se estiver atualizando, feche o app antes de substituir a cópia anterior. A
+configuração fica em `~/Library/Application Support/rs.code-terminal/`.
+O app abre em tema escuro em um perfil novo.
+
+O script assina o app e os auxiliares com Hardened Runtime,
 envia a imagem ao serviço de notarização da Apple e valida o tíquete anexado
 com o Gatekeeper. Os plugins WASM usam o interpretador Pulley nessa edição.
 
@@ -200,8 +213,8 @@ Na branch padrão protegida, `package:macos:developer-id` e
 As chaves privadas ficam nesse Mac. O job Developer ID usa o perfil local
 `scrutin-notary` da mesma conta de notarização. O job da loja usa o perfil em
 `~/Library/Application Support/Code Terminal/Signing/Code-Terminal-Mac-App-Store.provisionprofile`.
-Defina `MACOS_BUILD_NUMBER` no job da loja ao gerar um novo build da mesma
-versão para o App Store Connect.
+Quando a edição da loja estiver pronta para envio, defina um `MACOS_BUILD_NUMBER`
+novo para cada build da mesma versão no App Store Connect.
 
 O Linux continua nos runners do projeto. O Windows usa a VM compartilhada
 `win-build` no pc1 e os jobs com a tag `windows-desktop`.

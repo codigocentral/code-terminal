@@ -1797,6 +1797,8 @@ fn render_quick_connect(
     over: &mut QuadBatch,
 ) -> (Rect, Option<ListGeometry>) {
     use crate::ssh::QuickConnectField;
+    use crate::ui::i18n::{tr, Text};
+    use crate::ui::quick_connect::{browse_rect, field_rects, LIST_OFFSET};
     const ROW: f32 = 28.0;
     let width = 620.0f32.min(window_width - 40.0);
     let items: Vec<String> = ui
@@ -1816,10 +1818,12 @@ fn render_quick_connect(
             format!("\u{2192}  {:<18} {user}{target}", host.pattern)
         }))
         .collect();
-    let visible = items.len().min(10);
-    let height = (150.0 + visible.max(1) as f32 * ROW).min(window_height - 40.0);
     let x = ((window_width - width) / 2.0).round();
     let y = (window_height * 0.12).clamp(40.0, 120.0).round();
+    let max_rows = ((window_height - y - 16.0 - 192.0) / ROW).max(0.0) as usize;
+    let visible = items.len().min(10).min(max_rows);
+    let height = (192.0 + visible.max(1) as f32 * ROW).min(window_height - y);
+    let panel = Rect::new(x, y, width, height);
 
     over.add_color(
         x,
@@ -1842,47 +1846,68 @@ fn render_quick_connect(
         16.0,
     );
 
-    // Campos: o focado fica destacado.
-    let fields = [
-        (
-            QuickConnectField::Host,
-            crate::ui::i18n::tr(crate::ui::i18n::Text::SshFieldHost),
-        ),
-        (
-            QuickConnectField::User,
-            crate::ui::i18n::tr(crate::ui::i18n::Text::SshFieldUser),
-        ),
-        (
-            QuickConnectField::Port,
-            crate::ui::i18n::tr(crate::ui::i18n::Text::SshFieldPort),
-        ),
-    ];
-    let field_width = (width - 32.0 - 2.0 * 8.0) / 3.0;
-    for (i, (field, label)) in fields.iter().enumerate() {
-        let fx = x + 16.0 + i as f32 * (field_width + 8.0);
-        let focused = ui.focused_field() == *field;
-        let bg = if focused {
-            blend_color(&colors.background, &colors.foreground, 0.18)
-        } else {
-            blend_color(&colors.background, &colors.foreground, 0.1)
-        };
-        over.add_color(fx, y + 44.0, field_width, 34.0, bg, 1.0);
+    for (field, rect) in field_rects(panel) {
+        let label = tr(match field {
+            QuickConnectField::Host => Text::SshFieldHost,
+            QuickConnectField::User => Text::SshFieldUser,
+            QuickConnectField::Port => Text::SshFieldPort,
+            QuickConnectField::IdentityFile => Text::SshPrivateKey,
+            QuickConnectField::Passphrase => Text::SshKeyPassphrase,
+        });
+        let focused = ui.focused_field() == field;
+        let fill = if focused { 0.18 } else { 0.1 };
+        let bg = blend_color(&colors.background, &colors.foreground, fill);
+        over.add_color(rect.x, rect.y, rect.width, rect.height, bg, 1.0);
         if focused {
-            over.add_color(fx, y + 76.0, field_width, 2.0, colors.ansi[2], 1.0);
+            over.add_color(
+                rect.x,
+                rect.y + rect.height - 2.0,
+                rect.width,
+                2.0,
+                colors.ansi[2],
+                1.0,
+            );
         }
-        let value = ui.get_field(*field);
+        let value = if field == QuickConnectField::Passphrase {
+            ui.dialog.masked_passphrase()
+        } else {
+            ui.get_field(field).to_string()
+        };
         let (text, color) = if value.is_empty() {
             (
                 label.to_string(),
-                blend_color(&colors.background, &colors.foreground, 0.45),
+                blend_color(&colors.background, &colors.foreground, 0.53),
             )
         } else {
-            (value.to_string(), colors.foreground)
+            (value, colors.foreground)
         };
-        gpu.add_text_overlay(fx + 8.0, y + 53.0, text, color, 14.0);
+        let room = ((rect.width - 16.0) / 8.5).max(1.0) as usize;
+        gpu.add_text_overlay(
+            rect.x + 8.0,
+            rect.y + 9.0,
+            truncate_title(&text, room),
+            color,
+            14.0,
+        );
     }
+    let browse = browse_rect(panel);
+    over.add_color(
+        browse.x,
+        browse.y,
+        browse.width,
+        browse.height,
+        blend_color(&colors.background, &colors.foreground, 0.19),
+        1.0,
+    );
+    gpu.add_text_overlay(
+        browse.x + 7.0,
+        browse.y + 9.0,
+        tr(Text::SshBrowseKey),
+        colors.foreground,
+        14.0,
+    );
 
-    let list_y = y + 92.0;
+    let list_y = y + LIST_OFFSET;
     let selected = ui.selection_index();
     let first = follow_selection(ui.first_visible(), selected, items.len(), visible);
     for (row, (index, item)) in items
@@ -1905,7 +1930,7 @@ fn render_quick_connect(
         }
         gpu.add_text_overlay(x + 16.0, iy + 6.0, item.clone(), colors.foreground, 13.0);
     }
-    if items.is_empty() {
+    if items.is_empty() && height >= 192.0 {
         let hint = crate::ui::i18n::tr(crate::ui::i18n::Text::SshNoMatch);
         gpu.add_text_overlay(
             x + 16.0,
@@ -1922,9 +1947,16 @@ fn render_quick_connect(
             blend_color(&colors.background, &colors.foreground, 0.55),
         ),
     };
-    gpu.add_text_overlay(x + 16.0, y + height - 28.0, footer.0, footer.1, 12.0);
+    let footer_room = ((width - 32.0) / 7.5).max(1.0) as usize;
+    gpu.add_text_overlay(
+        x + 16.0,
+        y + height - 28.0,
+        truncate_title(&footer.0, footer_room),
+        footer.1,
+        12.0,
+    );
     (
-        Rect::new(x, y, width, height),
+        panel,
         Some(ListGeometry {
             x: x + 8.0,
             y: list_y,

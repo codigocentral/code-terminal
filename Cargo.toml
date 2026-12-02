@@ -1,6 +1,6 @@
 [package]
 name = "code-terminal"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Code Terminal Team"]
@@ -12,6 +12,9 @@ keywords = ["terminal", "emulator", "gpu", "wgpu"]
 categories = ["command-line-interface", "gui"]
 
 [dependencies]
+rfd = { version = "0.15.4", default-features = false, features = ["gtk3"] }
+rpassword = "7.5"
+zeroize = "1.8"
 # Async runtime
 tokio = { version = "1.43", features = ["full"] }
 

@@ -143,7 +143,7 @@ mod tests {
         let payload = json!({
             "hook_event_name": "Notification",
             "message": "Claude needs your permission to use Bash",
-            "cwd": "/home/example/projetos/codeterminal"
+            "cwd": "/home/dev/projetos/codeterminal"
         });
         assert_eq!(
             notification_from_hook("Claude Code", &payload),

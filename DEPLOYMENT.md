@@ -110,10 +110,14 @@ compactado quando as ferramentas da Apple estao disponiveis.
 
 ## Configuracao
 
-O parser principal usa o diretorio `code-terminal`:
+O Code Terminal cria `config.toml` no primeiro uso. O caminho depende do sistema.
 
-- Windows: `%APPDATA%\code-terminal\config.toml`
-- Linux/macOS: `~/.config/code-terminal/config.toml`
+- **Windows** — `%APPDATA%\code-terminal\config\config.toml`
+- **Linux** — `~/.config/code-terminal/config.toml` ou `$XDG_CONFIG_HOME/code-terminal/config.toml`
+- **macOS** — `~/Library/Application Support/rs.code-terminal/config.toml`
+
+Para usar um perfil de teste, defina `CODE_TERMINAL_CONFIG_DIR` com o caminho
+da pasta que deve conter o `config.toml`. Um perfil novo abre em tema escuro.
 
 Alguns modulos e documentos historicos ainda mencionam `codeterm` para plugins,
 socket e persistencia. Antes de empacotar um release publico, consolide esses

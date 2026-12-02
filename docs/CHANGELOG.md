@@ -10,6 +10,11 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 ## [Unreleased]
 
 ### Added
+- A conexão rápida SSH tem seletor do arquivo da chave privada e senha opcional
+  mascarada. A senha é usada na conexão atual e não entra no histórico.
+- `Cargo.lock` versionado: os pacotes compilam com as mesmas versões das
+  dependências testadas na CI. O pacote `.deb` passa a declarar as dependências
+  do sistema, e os instaladores de Linux e Windows incluem as licenças.
 - Logo do Code Terminal e créditos de autoria e publicação em Configurações → Sobre.
 - Empacotamento para Mac App Store e Microsoft Store com o logo do app.
 - DMG notarizado para macOS e jobs de assinatura no runner macOS protegido.

@@ -68,7 +68,7 @@ $version = $Matches[1]
 # CARGO_BUILD_JOBS troca (o package:windows usa 2 na VM de 16 GB).
 if (-not $SkipBuild) {
     $jobs = if ($env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS } else { "1" }
-    Invoke-Checked "cargo" @("build", "--release", "--bins", "-j", $jobs)
+    Invoke-Checked "cargo" @("build", "--locked", "--release", "--bins", "-j", $jobs)
 }
 
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot "target" }

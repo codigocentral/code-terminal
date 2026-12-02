@@ -27,6 +27,8 @@
 //! ```
 
 pub mod agent;
+#[doc(hidden)]
+pub mod askpass;
 pub mod config;
 pub mod config_edit;
 pub mod config_parser;

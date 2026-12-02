@@ -17,7 +17,7 @@ case "$arch" in
   *) deb_arch="$arch" ;;
 esac
 
-cargo build --release --bins -j 1
+cargo build --locked --release --bins -j 1
 
 dist_dir="$repo_root/dist"
 stage_dir="$repo_root/target/package/linux/code-terminal-$version-$arch"
@@ -49,13 +49,37 @@ tar -C "$(dirname "$stage_dir")" -czf "$tarball" "$(basename "$stage_dir")"
 echo "Arquivo tar.gz gerado: $tarball"
 
 if command -v dpkg-deb >/dev/null 2>&1; then
-  mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/bin" "$deb_root/usr/share/applications" "$deb_root/usr/lib/systemd/user"
+  mkdir -p "$deb_root/DEBIAN" "$deb_root/usr/bin" "$deb_root/usr/share/applications" "$deb_root/usr/lib/systemd/user" "$deb_root/usr/share/doc/code-terminal"
   install -m 755 target/release/code-terminal "$deb_root/usr/bin/code-terminal"
   install -m 755 target/release/code-terminal-cli "$deb_root/usr/bin/code-terminal-cli"
   install -m 755 target/release/code-terminal-browser "$deb_root/usr/bin/code-terminal-browser"
   install -m 644 "$stage_dir/share/applications/code-terminal.desktop" "$deb_root/usr/share/applications/code-terminal.desktop"
   install -m 644 packaging/linux/code-terminal-server.service "$deb_root/usr/lib/systemd/user/code-terminal-server.service"
   install -m 644 packaging/linux/code-terminal-mux.service "$deb_root/usr/lib/systemd/user/code-terminal-mux.service"
+  install -m 644 LICENSE "$deb_root/usr/share/doc/code-terminal/copyright"
+  install -m 644 LICENSE-PLUGIN-EXCEPTION.md THIRD_PARTY_NOTICES.md "$deb_root/usr/share/doc/code-terminal/"
+
+  shlib_work="$(mktemp -d)"
+  trap 'rm -rf "$shlib_work"' EXIT
+  mkdir "$shlib_work/debian"
+  cat > "$shlib_work/debian/control" <<EOF
+Source: code-terminal
+Section: utils
+Priority: optional
+Maintainer: Code Terminal Team
+Standards-Version: 4.6.2
+
+Package: code-terminal
+Architecture: any
+Description: Modern terminal emulator
+EOF
+  deps="$(
+    cd "$shlib_work"
+    dpkg-shlibdeps -O -e"$deb_root/usr/bin/code-terminal" \
+      -e"$deb_root/usr/bin/code-terminal-cli" -e"$deb_root/usr/bin/code-terminal-browser" \
+      | sed -n 's/^shlibs:Depends=//p'
+  )"
+  test -n "$deps"
 
   cat > "$deb_root/DEBIAN/control" <<EOF
 Package: code-terminal
@@ -64,11 +88,13 @@ Section: utils
 Priority: optional
 Architecture: $deb_arch
 Maintainer: Code Terminal Team
+Depends: $deps
+Recommends: libvulkan1, mesa-vulkan-drivers
 Description: Modern terminal emulator
 EOF
 
   deb="$dist_dir/code-terminal_${version}_${deb_arch}.deb"
-  dpkg-deb --build "$deb_root" "$deb"
+  dpkg-deb --root-owner-group --build "$deb_root" "$deb"
   echo "Pacote .deb gerado: $deb"
 else
   echo "dpkg-deb nao encontrado; .deb nao foi gerado. Instale dpkg-dev para gerar pacote Debian/Ubuntu."

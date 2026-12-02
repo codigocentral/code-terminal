@@ -493,6 +493,9 @@ fn start_heap_profile() {
 
 #[allow(deprecated)]
 fn main() -> Result<()> {
+    if let Some(result) = code_terminal::ssh::askpass::run_if_requested() {
+        return result.map_err(Into::into);
+    }
     #[cfg(feature = "dhat-heap")]
     start_heap_profile();
     let startup = std::time::Instant::now();
@@ -800,15 +803,22 @@ fn main() -> Result<()> {
                     }
                 }
                 WindowEvent::Ime(winit::event::Ime::Commit(text)) => {
-                    if let Some(ref mut app) = window.app_state {
-                        write_to_active_terminal(app, text.as_bytes(), "IME commit");
+                    if let Some(app) = window.app_state.as_mut() {
+                        if let Some(ui) = app.quick_connect_ui_mut().filter(|ui| ui.is_visible()) {
+                            ui.type_text(text);
+                        } else {
+                            write_to_active_terminal(app, text.as_bytes(), "IME commit");
+                        }
                     }
                 }
                 WindowEvent::DroppedFile(path) => {
-                    tracing::info!(path = %path.display(), "File dropped onto terminal window");
-                    if let Some(ref mut app) = window.app_state {
-                        let text = path.display().to_string();
-                        write_to_active_terminal(app, text.as_bytes(), "dropped file path");
+                    if let Some(app) = window.app_state.as_mut() {
+                        if let Some(ui) = app.quick_connect_ui_mut().filter(|ui| ui.is_visible()) {
+                            ui.select_key_file(path);
+                        } else {
+                            let text = path.display().to_string();
+                            write_to_active_terminal(app, text.as_bytes(), "dropped file path");
+                        }
                     }
                 }
                 WindowEvent::ModifiersChanged(new_modifiers) => {
@@ -992,7 +1002,13 @@ fn main() -> Result<()> {
                                 return overlay_hits::route_release(hits);
                             }
                             match overlay_hits::route_click(hits, x, y) {
-                                OverlayMouse::Activate(..) if !left => OverlayMouse::Consume,
+                                OverlayMouse::Activate(..)
+                                | OverlayMouse::FocusQuickConnect(_)
+                                | OverlayMouse::BrowseQuickConnectKey
+                                    if !left =>
+                                {
+                                    OverlayMouse::Consume
+                                }
                                 route => route,
                             }
                         },
@@ -1369,9 +1385,23 @@ fn handle_key_input(
         return KeyOutcome::Handled;
     }
 
-    // Conexão SSH rápida: teclas vão para o seletor.
+    // Conexão SSH rápida: texto e colagem ficam no diálogo.
     if app.is_quick_connect_visible() {
         use code_terminal::ui::quick_connect::QuickConnectKey;
+        if platform_clipboard == Some(Action::Paste)
+            || (ctrl && !alt && key_str == "v")
+            || clipboard_shortcuts
+                .paste
+                .matches(ctrl, shift, alt, &key_str)
+            || (shift && !ctrl && !alt && key_str == "insert")
+        {
+            app.paste_quick_connect();
+            return KeyOutcome::Handled;
+        }
+        if (ctrl || mods.super_key()) && !alt && key_str == "o" {
+            browse_quick_connect_key(app);
+            return KeyOutcome::Handled;
+        }
         let key = match &key_event.logical_key {
             Key::Named(NamedKey::Enter) => Some(QuickConnectKey::Enter),
             Key::Named(NamedKey::Escape) => Some(QuickConnectKey::Escape),
@@ -1380,16 +1410,14 @@ fn handle_key_input(
             Key::Named(NamedKey::Tab) => Some(QuickConnectKey::Tab),
             Key::Named(NamedKey::ArrowUp) => Some(QuickConnectKey::Up),
             Key::Named(NamedKey::ArrowDown) => Some(QuickConnectKey::Down),
-            Key::Named(NamedKey::Space) => Some(QuickConnectKey::Space),
-            _ => key_event
-                .text
-                .as_ref()
-                .and_then(|text| text.chars().next())
-                .filter(|c| !c.is_control())
-                .map(QuickConnectKey::Char),
+            _ => None,
         };
         if let Some(key) = key {
             app.handle_quick_connect_key(key);
+        } else if !mods.super_key() && (!ctrl || alt) {
+            if let (Some(ui), Some(text)) = (app.quick_connect_ui_mut(), key_event.text.as_ref()) {
+                ui.type_text(text);
+            }
         }
         return KeyOutcome::Handled;
     }
@@ -1802,9 +1830,29 @@ fn apply_overlay_mouse(
                 return Some(KeyOutcome::CloseWindow);
             }
         }
+        OverlayMouse::FocusQuickConnect(field) => {
+            if let Some(ui) = app.quick_connect_ui_mut() {
+                ui.focus_field(field);
+            }
+        }
+        OverlayMouse::BrowseQuickConnectKey => browse_quick_connect_key(app),
         OverlayMouse::Activate(_, _) => {}
     }
     Some(KeyOutcome::Handled)
+}
+
+fn browse_quick_connect_key(app: &mut AppState) {
+    use code_terminal::ui::i18n::{tr, Text};
+    let Some(ui) = app.quick_connect_ui_mut().filter(|ui| ui.is_visible()) else {
+        return;
+    };
+    let mut picker = rfd::FileDialog::new().set_title(tr(Text::SshPrivateKey));
+    if let Some(home) = dirs::home_dir() {
+        picker = picker.set_directory(home.join(".ssh"));
+    }
+    if let Some(path) = picker.pick_file() {
+        ui.select_key_file(&path);
+    }
 }
 
 /// Mouse com um painel aberto: decide pelo mapa do último frame e aplica.

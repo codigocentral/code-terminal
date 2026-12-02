@@ -32,6 +32,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::host::SshHost;
 
@@ -58,6 +59,8 @@ pub enum QuickConnectField {
     Port,
     /// Campo de chave SSH
     IdentityFile,
+    /// Senha local para desbloquear a chave privada.
+    Passphrase,
 }
 
 impl QuickConnectField {
@@ -68,6 +71,7 @@ impl QuickConnectField {
             Self::User => "User",
             Self::Port => "Port",
             Self::IdentityFile => "Identity File",
+            Self::Passphrase => "Key Passphrase",
         }
     }
 
@@ -78,6 +82,7 @@ impl QuickConnectField {
             Self::User => "username (optional)",
             Self::Port => "22",
             Self::IdentityFile => "~/.ssh/id_rsa (optional)",
+            Self::Passphrase => "Key passphrase (optional)",
         }
     }
 
@@ -87,23 +92,31 @@ impl QuickConnectField {
             Self::Host => Self::User,
             Self::User => Self::Port,
             Self::Port => Self::IdentityFile,
-            Self::IdentityFile => Self::Host,
+            Self::IdentityFile => Self::Passphrase,
+            Self::Passphrase => Self::Host,
         }
     }
 
     /// Retorna o campo anterior na ordem de tabulação
     pub fn previous(&self) -> Self {
         match self {
-            Self::Host => Self::IdentityFile,
+            Self::Host => Self::Passphrase,
             Self::User => Self::Host,
             Self::Port => Self::User,
             Self::IdentityFile => Self::Port,
+            Self::Passphrase => Self::IdentityFile,
         }
     }
 
     /// Retorna todos os campos em ordem
     pub fn all() -> &'static [Self] {
-        &[Self::Host, Self::User, Self::Port, Self::IdentityFile]
+        &[
+            Self::Host,
+            Self::User,
+            Self::Port,
+            Self::IdentityFile,
+            Self::Passphrase,
+        ]
     }
 }
 
@@ -219,6 +232,7 @@ pub struct QuickConnectDialog {
     pub state: QuickConnectState,
     /// Valores dos campos
     pub fields: HashMap<QuickConnectField, String>,
+    passphrase: KeyPassphrase,
     /// Campo atualmente em foco
     pub focused_field: QuickConnectField,
     /// Índice de seleção nos resultados de autocomplete
@@ -231,6 +245,15 @@ pub struct QuickConnectDialog {
     pub error_message: Option<String>,
     /// Modo de filtro ativo
     pub filter_mode: FilterMode,
+}
+
+#[derive(Clone, Default)]
+struct KeyPassphrase(Zeroizing<String>);
+
+impl std::fmt::Debug for KeyPassphrase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<redacted>")
+    }
 }
 
 /// Modo de filtro para o diálogo
@@ -262,6 +285,7 @@ impl QuickConnectDialog {
         Self {
             state: QuickConnectState::Hidden,
             fields,
+            passphrase: KeyPassphrase::default(),
             focused_field: QuickConnectField::Host,
             selection_index: 0,
             filtered_recent: Vec::new(),
@@ -307,9 +331,8 @@ impl QuickConnectDialog {
 
     /// Limpa todos os campos
     pub fn clear_fields(&mut self) {
-        for field in QuickConnectField::all() {
-            self.fields.insert(*field, String::new());
-        }
+        self.fields.values_mut().for_each(String::clear);
+        self.passphrase.0.zeroize();
         self.selection_index = 0;
         self.error_message = None;
         self.filtered_recent.clear();
@@ -323,23 +346,63 @@ impl QuickConnectDialog {
 
     /// Define valor de um campo
     pub fn set_field(&mut self, field: QuickConnectField, value: &str) {
-        self.fields.insert(field, value.to_string());
+        if field == QuickConnectField::Passphrase {
+            self.passphrase.0.zeroize();
+            self.passphrase.0.push_str(value);
+        } else {
+            if field == QuickConnectField::IdentityFile {
+                let old = self.get_field(field);
+                if !old.is_empty() && old != value {
+                    self.passphrase.0.zeroize();
+                }
+            }
+            self.fields.insert(field, value.to_string());
+        }
         self.error_message = None;
     }
 
-    /// Atualiza o campo em foco com um caractere
-    pub fn type_char(&mut self, c: char) {
-        if let Some(value) = self.fields.get_mut(&self.focused_field) {
-            value.push(c);
-            self.error_message = None;
-        }
+    /// Retorna uma cópia temporária da senha para o processo SSH.
+    pub(crate) fn key_passphrase(&self) -> Option<Zeroizing<String>> {
+        (!self.passphrase.0.is_empty()).then(|| self.passphrase.0.clone())
     }
 
-    /// Remove o último caractere do campo em foco
+    /// Retorna somente a máscara que deve ser mostrada na janela.
+    pub fn masked_passphrase(&self) -> String {
+        "•".repeat(self.passphrase.0.chars().count().min(100))
+    }
+
+    /// Atualiza o campo em foco com um caractere.
+    pub fn type_char(&mut self, c: char) {
+        if c.is_control() {
+            return;
+        }
+        if self.focused_field == QuickConnectField::Passphrase {
+            self.passphrase.0.push(c);
+        } else {
+            self.clear_passphrase_if_replacing_key();
+            self.fields.entry(self.focused_field).or_default().push(c);
+        }
+        self.error_message = None;
+    }
+
+    /// Remove o último caractere do campo em foco.
     pub fn backspace(&mut self) {
-        if let Some(value) = self.fields.get_mut(&self.focused_field) {
-            value.pop();
-            self.error_message = None;
+        if self.focused_field == QuickConnectField::Passphrase {
+            self.passphrase.0.pop();
+        } else {
+            self.clear_passphrase_if_replacing_key();
+            if let Some(value) = self.fields.get_mut(&self.focused_field) {
+                value.pop();
+            }
+        }
+        self.error_message = None;
+    }
+
+    fn clear_passphrase_if_replacing_key(&mut self) {
+        if self.focused_field == QuickConnectField::IdentityFile
+            && !self.get_field(QuickConnectField::IdentityFile).is_empty()
+        {
+            self.passphrase.0.zeroize();
         }
     }
 
@@ -391,31 +454,40 @@ impl QuickConnectDialog {
                 QuickConnectSelection::Recent(recent) => {
                     self.set_field(QuickConnectField::Host, &recent.hostname);
                     if let Some(ref user) = recent.user {
-                        self.set_field(QuickConnectField::User, user);
+                        self.fill_if_empty(QuickConnectField::User, user);
                     }
                     if recent.port != 22 {
-                        self.set_field(QuickConnectField::Port, &recent.port.to_string());
+                        self.fill_if_empty(QuickConnectField::Port, &recent.port.to_string());
                     }
                     if let Some(ref identity) = recent.identity_file {
-                        self.set_field(QuickConnectField::IdentityFile, identity);
+                        self.fill_if_empty(QuickConnectField::IdentityFile, identity);
                     }
                 }
                 QuickConnectSelection::Host(host) => {
                     self.set_field(QuickConnectField::Host, host.effective_host());
                     if let Some(user) = host.effective_user() {
-                        self.set_field(QuickConnectField::User, user);
+                        self.fill_if_empty(QuickConnectField::User, user);
                     }
                     if host.effective_port() != 22 {
-                        self.set_field(QuickConnectField::Port, &host.effective_port().to_string());
+                        self.fill_if_empty(
+                            QuickConnectField::Port,
+                            &host.effective_port().to_string(),
+                        );
                     }
                     if let Some(ref identity) = host.identity_file {
-                        self.set_field(
+                        self.fill_if_empty(
                             QuickConnectField::IdentityFile,
                             &identity.display().to_string(),
                         );
                     }
                 }
             }
+        }
+    }
+
+    fn fill_if_empty(&mut self, field: QuickConnectField, value: &str) {
+        if self.get_field(field).is_empty() {
+            self.set_field(field, value);
         }
     }
 
@@ -508,6 +580,17 @@ impl QuickConnectDialog {
         } else {
             Some(identity.to_string())
         };
+
+        if !self.passphrase.0.is_empty() {
+            if identity.is_none() {
+                return Err(QuickConnectError::PassphraseNeedsKey);
+            }
+            if self.passphrase.0.len() > super::askpass::MAX_PASSPHRASE_BYTES
+                || self.passphrase.0.chars().any(char::is_control)
+            {
+                return Err(QuickConnectError::InvalidPassphrase);
+            }
+        }
 
         Ok(QuickConnectParams {
             hostname: host.to_string(),
@@ -657,6 +740,7 @@ impl QuickConnectParams {
             self.hostname.clone()
         };
 
+        args.push("--".to_string());
         args.push(target);
         args
     }
@@ -673,6 +757,12 @@ pub enum QuickConnectError {
 
     #[error("Invalid port: {0}")]
     InvalidPort(String),
+
+    #[error("Choose the private key file before entering its passphrase")]
+    PassphraseNeedsKey,
+
+    #[error("The key passphrase is too long or contains a control character")]
+    InvalidPassphrase,
 
     #[error("Connection failed: {0}")]
     ConnectionFailed(String),
@@ -720,7 +810,58 @@ mod tests {
         assert_eq!(dialog.focused_field, QuickConnectField::IdentityFile);
 
         dialog.next_field();
+        assert_eq!(dialog.focused_field, QuickConnectField::Passphrase);
+
+        dialog.next_field();
         assert_eq!(dialog.focused_field, QuickConnectField::Host);
+    }
+
+    #[test]
+    fn passphrase_is_masked_and_cleared_when_the_key_changes_or_dialog_closes() {
+        let mut dialog = QuickConnectDialog::new();
+        dialog.show();
+        dialog.set_field(QuickConnectField::Host, "example");
+        dialog.set_field(QuickConnectField::Passphrase, "tést");
+        assert!(matches!(
+            dialog.validate(),
+            Err(QuickConnectError::PassphraseNeedsKey)
+        ));
+        assert_eq!(dialog.masked_passphrase(), "••••");
+        assert!(!format!("{dialog:?}").contains("tést"));
+
+        dialog.set_field(QuickConnectField::IdentityFile, "/some path/key");
+        let params = dialog.validate().unwrap();
+        assert!(!params
+            .to_ssh_command()
+            .iter()
+            .any(|arg| arg.contains("tést")));
+        assert_eq!(
+            dialog.key_passphrase().as_deref().map(String::as_str),
+            Some("tést")
+        );
+        dialog.set_field(QuickConnectField::IdentityFile, "/some path/other");
+        assert!(dialog.key_passphrase().is_none());
+
+        dialog.set_field(QuickConnectField::Passphrase, "other");
+        dialog.hide();
+        assert!(dialog.key_passphrase().is_none());
+    }
+
+    #[test]
+    fn saved_host_does_not_override_a_key_chosen_for_this_connection() {
+        let mut dialog = QuickConnectDialog::new();
+        let mut host = SshHost::new("example");
+        host.identity_file = Some("/configured/key".into());
+        dialog.update_filter(&[], &[host]);
+        dialog.set_field(QuickConnectField::IdentityFile, "/chosen/key");
+        dialog.set_field(QuickConnectField::Passphrase, "test");
+        dialog.apply_selection();
+
+        assert_eq!(
+            dialog.validate().unwrap().identity_file.as_deref(),
+            Some("/chosen/key")
+        );
+        assert!(dialog.key_passphrase().is_some());
     }
 
     #[test]

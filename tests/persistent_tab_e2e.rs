@@ -157,12 +157,12 @@ fn test_persistent_tab_survives_window_and_brings_back_scrollback() {
 
     // `exit` encerra: a sessão some do daemon.
     app.write_to_active_tab(b"exit\r").unwrap();
+    // O daemon tira a sessão da lista antes de o app ler o fim: esperar os dois.
     assert!(wait_until(|| {
         app.process_output();
         app.close_exited_tabs();
-        app_client::list_app_sessions().is_empty()
+        app.tab_count() == 1 && app_client::list_app_sessions().is_empty()
     }));
-    assert_eq!(app.tab_count(), 1);
     cleanup();
 }
 

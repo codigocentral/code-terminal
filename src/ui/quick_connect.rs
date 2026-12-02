@@ -3,6 +3,7 @@
 //! Este módulo fornece componentes de UI para o diálogo de Quick Connect,
 //! permitindo que usuários se conectem rapidamente a hosts SSH.
 
+use super::overlay_hits::Rect;
 use crate::ssh::{
     FilterMode, QuickConnectDialog, QuickConnectField, QuickConnectParams, QuickConnectRecent,
     QuickConnectSelection, SshHost, SshManager,
@@ -105,16 +106,46 @@ impl QuickConnectUI {
         self.dialog.deactivate();
     }
 
-    /// Processa entrada de texto
+    /// Processa entrada de texto.
     pub fn type_char(&mut self, c: char) {
         self.dialog.type_char(c);
-        self.update_filter();
+        if self.focused_field() == QuickConnectField::Host {
+            self.update_filter();
+        }
     }
 
-    /// Processa backspace
+    /// Insere texto digitado, composto ou colado no campo atual.
+    pub fn type_text(&mut self, text: &str) {
+        for c in text.chars() {
+            self.dialog.type_char(c);
+        }
+        if self.focused_field() == QuickConnectField::Host {
+            self.update_filter();
+        }
+    }
+
+    /// Processa backspace.
     pub fn backspace(&mut self) {
         self.dialog.backspace();
-        self.update_filter();
+        if self.focused_field() == QuickConnectField::Host {
+            self.update_filter();
+        }
+    }
+
+    /// Foca um campo clicado.
+    pub fn focus_field(&mut self, field: QuickConnectField) {
+        self.dialog.focused_field = field;
+    }
+
+    /// Preenche o campo de chave com um arquivo local.
+    pub fn select_key_file(&mut self, path: &std::path::Path) {
+        use super::i18n::{tr, Text};
+        if let Some(path) = path.to_str() {
+            self.set_field(QuickConnectField::IdentityFile, path);
+            self.focus_field(QuickConnectField::Passphrase);
+        } else {
+            self.set_error_message(tr(Text::SshInvalidKeyPath));
+        }
     }
 
     /// Processa tecla Tab (próximo campo)
@@ -171,6 +202,20 @@ impl QuickConnectUI {
         self.dialog.set_error(message.into());
     }
 
+    pub(crate) fn show_validation_error(&mut self, error: &crate::ssh::QuickConnectError) {
+        use super::i18n::{tr, Text};
+        use crate::ssh::QuickConnectError;
+        match error {
+            QuickConnectError::PassphraseNeedsKey => {
+                self.set_error_message(tr(Text::SshPassphraseNeedsKey))
+            }
+            QuickConnectError::InvalidPassphrase => {
+                self.set_error_message(tr(Text::SshInvalidPassphrase))
+            }
+            _ => self.set_error_message(error.to_string()),
+        }
+    }
+
     /// Registra uma conexão concluída e fecha o diálogo.
     pub fn complete_connection(&mut self, params: &QuickConnectParams) {
         info!(
@@ -201,7 +246,7 @@ impl QuickConnectUI {
             }
             Err(e) => {
                 warn!("Quick Connect validation failed: {}", e);
-                self.set_error_message(e.to_string());
+                self.show_validation_error(&e);
                 None
             }
         }
@@ -237,7 +282,9 @@ impl QuickConnectUI {
     /// Define o valor de um campo
     pub fn set_field(&mut self, field: QuickConnectField, value: &str) {
         self.dialog.set_field(field, value);
-        self.update_filter();
+        if field == QuickConnectField::Host {
+            self.update_filter();
+        }
     }
 
     /// Limpa todos os campos
@@ -401,6 +448,55 @@ impl QuickConnectUI {
             }
         }
     }
+}
+
+// Compartilhado pelo desenho e pela detecção de cliques.
+const GAP: f32 = 8.0;
+pub(super) const LIST_OFFSET: f32 = 134.0;
+
+pub(super) fn field_rects(panel: Rect) -> [(QuickConnectField, Rect); 5] {
+    use QuickConnectField::*;
+    let left = panel.x + 16.0;
+    let available = panel.width - 32.0;
+    let first = (available - GAP * 2.0) / 3.0;
+    let browse = browse_width(panel);
+    let key = (available - browse - GAP * 2.0) * 0.58;
+    let second = panel.y + 86.0;
+    [
+        (Host, Rect::new(left, panel.y + 44.0, first, 34.0)),
+        (
+            User,
+            Rect::new(left + first + GAP, panel.y + 44.0, first, 34.0),
+        ),
+        (
+            Port,
+            Rect::new(left + (first + GAP) * 2.0, panel.y + 44.0, first, 34.0),
+        ),
+        (IdentityFile, Rect::new(left, second, key, 34.0)),
+        (
+            Passphrase,
+            Rect::new(
+                left + key + browse + GAP * 2.0,
+                second,
+                available - key - browse - GAP * 2.0,
+                34.0,
+            ),
+        ),
+    ]
+}
+
+pub(super) fn browse_rect(panel: Rect) -> Rect {
+    let key = field_rects(panel)[3].1;
+    Rect::new(
+        key.x + key.width + GAP,
+        key.y,
+        browse_width(panel),
+        key.height,
+    )
+}
+
+fn browse_width(panel: Rect) -> f32 {
+    (panel.width * 0.25).min(86.0)
 }
 
 impl Default for QuickConnectUI {

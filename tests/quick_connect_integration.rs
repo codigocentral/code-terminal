@@ -90,11 +90,16 @@ fn test_quick_connect_field_navigation() {
     ui.next_field();
     assert_eq!(ui.focused_field(), QuickConnectField::IdentityFile);
 
+    ui.next_field();
+    assert_eq!(ui.focused_field(), QuickConnectField::Passphrase);
+
     // Volta para o início
     ui.next_field();
     assert_eq!(ui.focused_field(), QuickConnectField::Host);
 
     // Navega para trás
+    ui.previous_field();
+    assert_eq!(ui.focused_field(), QuickConnectField::Passphrase);
     ui.previous_field();
     assert_eq!(ui.focused_field(), QuickConnectField::IdentityFile);
 }
@@ -420,12 +425,20 @@ fn test_quick_connect_field_navigation_order() {
     );
     assert_eq!(
         QuickConnectField::IdentityFile.next(),
+        QuickConnectField::Passphrase
+    );
+    assert_eq!(
+        QuickConnectField::Passphrase.next(),
         QuickConnectField::Host
     );
 
     // Testa navegação reversa
     assert_eq!(
         QuickConnectField::Host.previous(),
+        QuickConnectField::Passphrase
+    );
+    assert_eq!(
+        QuickConnectField::Passphrase.previous(),
         QuickConnectField::IdentityFile
     );
     assert_eq!(QuickConnectField::User.previous(), QuickConnectField::Host);

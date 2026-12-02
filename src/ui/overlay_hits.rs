@@ -153,6 +153,10 @@ pub enum OverlayMouse {
     Hover(OverlayKind, usize),
     /// Clique num item: ativa o item (como o Enter).
     Activate(OverlayKind, usize),
+    /// Foca um campo da conexão rápida.
+    FocusQuickConnect(crate::ssh::QuickConnectField),
+    /// Abre o seletor de arquivos de chave privada.
+    BrowseQuickConnectKey,
     /// Roda sobre o painel: move a lista (positivo = para baixo).
     Scroll(OverlayKind, i32),
 }
@@ -164,6 +168,18 @@ pub fn route_click(hits: &OverlayHits, x: f32, y: f32) -> OverlayMouse {
     };
     if !top.panel.contains(x, y) {
         return OverlayMouse::Close(top.kind);
+    }
+    if top.kind == OverlayKind::QuickConnect {
+        use super::quick_connect::{browse_rect, field_rects};
+        if browse_rect(top.panel).contains(x, y) {
+            return OverlayMouse::BrowseQuickConnectKey;
+        }
+        if let Some((field, _)) = field_rects(top.panel)
+            .into_iter()
+            .find(|(_, rect)| rect.contains(x, y))
+        {
+            return OverlayMouse::FocusQuickConnect(field);
+        }
     }
     match top.list.and_then(|list| list.item_at(x, y)) {
         Some(index) => OverlayMouse::Activate(top.kind, index),
@@ -250,6 +266,25 @@ mod tests {
             }),
         );
         hits
+    }
+
+    #[test]
+    fn quick_connect_routes_key_file_and_passphrase_clicks() {
+        use super::super::quick_connect::{browse_rect, field_rects};
+        let panel = Rect::new(100.0, 80.0, 620.0, 250.0);
+        let mut hits = OverlayHits::new();
+        hits.push(OverlayKind::QuickConnect, panel, None);
+        for (field, rect) in field_rects(panel) {
+            assert_eq!(
+                route_click(&hits, rect.x + 1.0, rect.y + 1.0),
+                OverlayMouse::FocusQuickConnect(field)
+            );
+        }
+        let browse = browse_rect(panel);
+        assert_eq!(
+            route_click(&hits, browse.x + 1.0, browse.y + 1.0),
+            OverlayMouse::BrowseQuickConnectKey
+        );
     }
 
     #[test]

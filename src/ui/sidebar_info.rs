@@ -455,10 +455,10 @@ mod tests {
 
     #[test]
     fn test_shorten_home() {
-        let home = Path::new("/home/example");
-        assert_eq!(shorten_home(Path::new("/home/example"), Some(home)), "~");
+        let home = Path::new("/home/dev");
+        assert_eq!(shorten_home(Path::new("/home/dev"), Some(home)), "~");
         assert_eq!(
-            shorten_home(Path::new("/home/example/proj/x"), Some(home)),
+            shorten_home(Path::new("/home/dev/proj/x"), Some(home)),
             "~/proj/x"
         );
         assert_eq!(shorten_home(Path::new("/tmp"), Some(home)), "/tmp");

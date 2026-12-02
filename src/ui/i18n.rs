@@ -389,9 +389,16 @@ texts! {
     SshFieldHost => ("host", "host"),
     SshFieldUser => ("user", "usu\u{e1}rio"),
     SshFieldPort => ("port", "porta"),
+    SshPrivateKey => ("Private key file", "Arquivo da chave privada"),
+    SshKeyPassphrase => ("Key passphrase", "Senha da chave"),
+    SshBrowseKey => ("Browse…", "Procurar…"),
+    SshInvalidKeyPath => ("The key path must be valid Unicode", "O caminho da chave deve estar em Unicode válido"),
+    SshPassphraseNeedsKey => ("Choose the private key file for this passphrase", "Selecione o arquivo da chave para usar a senha"),
+    SshInvalidPassphrase => ("The key passphrase is too long or contains a control character", "A senha da chave é longa demais ou contém um caractere de controle"),
+    SshKeyMissing => ("Private key file does not exist", "O arquivo da chave privada não existe"),
     SshHint => (
-        "type to filter  \u{2191}\u{2193} select  Tab next field  Enter connect  Esc cancel",
-        "digite para filtrar  \u{2191}\u{2193} escolher  Tab pr\u{f3}ximo campo  Enter conecta  Esc cancela"
+        "Filter by typing  \u{2191}\u{2193} hosts  Tab next  Enter connect  Esc cancel",
+        "Digite para filtrar  \u{2191}\u{2193} hosts  Tab avan\u{e7}a  Enter conecta  Esc cancela"
     ),
     AiTitle => ("AI", "IA"),
     AiSuggestTitle => ("AI \u{b7} Suggest command", "IA \u{b7} Sugerir comando"),

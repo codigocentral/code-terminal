@@ -613,14 +613,54 @@ impl AppState {
 
     /// Cria uma nova tab executando uma conexão SSH.
     pub fn create_ssh_tab(&mut self, params: &QuickConnectParams) -> Result<()> {
-        let args = params.to_ssh_command();
-        let buffer = TerminalBuffer::with_command(
-            self.terminal_size.0,
-            self.terminal_size.1,
-            "ssh",
-            &args,
-            &self.config,
-        )?;
+        self.open_ssh_tab(params, None)
+    }
+
+    fn open_ssh_tab(
+        &mut self,
+        params: &QuickConnectParams,
+        passphrase: Option<zeroize::Zeroizing<String>>,
+    ) -> Result<()> {
+        let (cols, rows) = self.terminal_size;
+        let buffer = if let Some(passphrase) = passphrase {
+            let identity = params
+                .identity_file
+                .as_deref()
+                .ok_or(crate::ssh::QuickConnectError::PassphraseNeedsKey)?;
+            let key = ssh_private_key_path(identity)?;
+            let askpass = crate::ssh::askpass::Askpass::new(&key)?;
+            let mut params = params.clone();
+            params.identity_file = Some(key);
+            // Prompts de keyboard-interactive vêm do servidor e podem imitar o da chave.
+            let mut args: Vec<String> = [
+                "-oPreferredAuthentications=publickey",
+                "-oKbdInteractiveAuthentication=no",
+                "-oPasswordAuthentication=no",
+                "-oIdentitiesOnly=yes",
+                "-oAddKeysToAgent=no",
+            ]
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+            #[cfg(target_os = "macos")]
+            args.extend([
+                "-oIgnoreUnknown=UseKeychain".into(),
+                "-oUseKeychain=no".into(),
+            ]);
+            args.extend(params.to_ssh_command());
+            let buffer = TerminalBuffer::for_pane(
+                cols,
+                rows,
+                &self.config,
+                Some(("ssh", &args)),
+                None,
+                &askpass.env,
+            )?;
+            askpass.start(passphrase, buffer.pty().running_flag())?;
+            buffer
+        } else {
+            TerminalBuffer::with_command(cols, rows, "ssh", &params.to_ssh_command(), &self.config)?
+        };
 
         let title = params.connection_string();
         self.tab_manager.create_tab_with_buffer(&title, buffer);
@@ -1784,13 +1824,13 @@ impl AppState {
         }
         let navigated = self.quick_connect_navigated;
         if key == QuickConnectKey::Enter {
-            let params = match self.quick_connect_ui.as_mut() {
+            let (params, passphrase) = match self.quick_connect_ui.as_mut() {
                 Some(ui) if ui.is_visible() => {
                     match prepare_quick_connect(ui, navigated).validate() {
-                        Ok(params) => params,
+                        Ok(params) => (params, ui.dialog.key_passphrase()),
                         Err(e) => {
                             warn!("Quick Connect validation failed: {}", e);
-                            ui.set_error_message(e.to_string());
+                            ui.show_validation_error(&e);
                             return true;
                         }
                     }
@@ -1798,7 +1838,7 @@ impl AppState {
                 _ => return false,
             };
 
-            match self.create_ssh_tab(&params) {
+            match self.open_ssh_tab(&params, passphrase) {
                 Ok(()) => {
                     if let Some(ui) = self.quick_connect_ui.as_mut() {
                         ui.complete_connection(&params);
@@ -1821,6 +1861,17 @@ impl AppState {
             }
         }
         false
+    }
+
+    /// Cola texto no campo SSH atual sem enviar dados ao terminal atrás dele.
+    pub fn paste_quick_connect(&mut self) {
+        let Some(ui) = self.quick_connect_ui.as_mut().filter(|ui| ui.is_visible()) else {
+            return;
+        };
+        if let Some(Ok(text)) = self.clipboard.as_ref().map(ClipboardManager::get_text) {
+            let text = zeroize::Zeroizing::new(text);
+            ui.type_text(text.trim_end_matches(['\r', '\n']));
+        }
     }
 
     /// Retorna referência à UI do Quick Connect
@@ -2158,6 +2209,26 @@ impl AppState {
         self.quick_connect_navigated = true;
         self.handle_quick_connect_key(QuickConnectKey::Enter)
     }
+}
+
+fn ssh_private_key_path(identity: &str) -> Result<String> {
+    use crate::ui::i18n::{tr, Text};
+    use std::path::PathBuf;
+
+    let path = match identity
+        .strip_prefix("~/")
+        .or_else(|| identity.strip_prefix("~\\"))
+    {
+        Some(relative) => dirs::home_dir()
+            .ok_or_else(|| anyhow::anyhow!("Could not find the home directory"))?
+            .join(relative),
+        None => PathBuf::from(identity),
+    };
+    let path = std::path::absolute(path)?;
+    anyhow::ensure!(path.is_file(), "{}", tr(Text::SshKeyMissing));
+    path.into_os_string()
+        .into_string()
+        .map_err(|_| anyhow::anyhow!("The private key path must be valid Unicode"))
 }
 
 /// Converte um grid para string (conteúdo visível)
