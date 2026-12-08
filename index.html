@@ -14,8 +14,49 @@
   <meta property="og:url" content="https://codeterminal.codigocentral.com.br/">
   <meta property="og:image" content="https://codeterminal.codigocentral.com.br/assets/interface.png">
   <meta property="og:image:alt" content="Code Terminal em tema escuro com dois painéis lado a lado">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./assets/logo.png" type="image/png">
   <link rel="stylesheet" href="./styles.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "SoftwareApplication",
+          "name": "Code Terminal",
+          "applicationCategory": "DeveloperApplication",
+          "operatingSystem": "macOS (Apple Silicon), Windows x64, Linux x64",
+          "softwareVersion": "0.1.2",
+          "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+          "url": "https://codeterminal.codigocentral.com.br/",
+          "downloadUrl": "https://github.com/codigocentral/code-terminal/releases/latest",
+          "codeRepository": "https://github.com/codigocentral/code-terminal",
+          "description": "Terminal de código aberto para macOS, Windows e Linux com abas verticais, painéis divididos, sessões persistentes, SSH e acompanhamento de agentes de código.",
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "BRL"
+          },
+          "publisher": {
+            "@id": "https://codigocentral.com.br/#organization"
+          }
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://codigocentral.com.br/#organization",
+          "name": "Código Central",
+          "url": "https://codigocentral.com.br/",
+          "sameAs": [
+            "https://github.com/codigocentral/code-terminal",
+            "https://www.linkedin.com/company/73215845",
+            "https://www.youtube.com/@diogocostadev",
+            "https://www.instagram.com/diogocostadev",
+            "https://x.com/diogocostadev"
+          ]
+        }
+      ]
+    }
+  </script>
 </head>
 <body>
   <header class="site-header">
@@ -25,20 +66,22 @@
         código central
       </a>
       <nav class="desktop-nav" aria-label="Navegação principal">
+        <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
         <a href="https://scrutin.dev/">Scrutin</a>
         <a href="https://codigocentral.com.br/consultoria-ia">Implementação de IA</a>
         <a href="https://codigocentral.com.br/#laboratorio">Laboratório</a>
         <a href="https://codigocentral.com.br/sobre">Sobre</a>
-        <a class="button primary" href="https://codigocentral.com.br/contato">Falar com a gente</a>
+        <a class="button primary" href="https://codigocentral.com.br/contato" data-track-cta="header_contato">Falar com a gente</a>
       </nav>
       <details class="mobile-nav">
         <summary aria-label="Menu">☰</summary>
         <nav aria-label="Navegação principal">
+          <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
           <a href="https://scrutin.dev/">Scrutin</a>
           <a href="https://codigocentral.com.br/consultoria-ia">Implementação de IA</a>
           <a href="https://codigocentral.com.br/#laboratorio">Laboratório</a>
           <a href="https://codigocentral.com.br/sobre">Sobre</a>
-          <a href="https://codigocentral.com.br/contato">Falar com a gente</a>
+          <a href="https://codigocentral.com.br/contato" data-track-cta="mobile_contato">Falar com a gente</a>
         </nav>
       </details>
     </div>
@@ -52,13 +95,45 @@
       </div>
       <p>Terminal de código aberto para macOS, Windows e Linux. Use seu shell em abas verticais, divida a tela e acompanhe seus agentes de código sem sair do terminal.</p>
       <div class="actions">
-        <a class="button primary" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-macos-arm64-notarized.dmg">Baixar para Mac com Apple Silicon (0.1.2)</a>
-        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-windows-x64-setup.exe">Baixar para Windows x64</a>
-        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/code-terminal_0.1.2_amd64.deb">Baixar para Linux x64 (.deb)</a>
-        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-source.tar.gz">Código-fonte</a>
+        <a class="button primary" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-macos-arm64-notarized.dmg" data-download-platform="macos_arm64" data-download-version="0.1.2">Baixar para Mac com Apple Silicon (0.1.2)</a>
+        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-windows-x64-setup.exe" data-download-platform="windows_x64" data-download-version="0.1.2">Baixar para Windows x64</a>
+        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/code-terminal_0.1.2_amd64.deb" data-download-platform="linux_deb" data-download-version="0.1.2">Baixar para Linux x64 (.deb)</a>
+        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-source.tar.gz" data-download-platform="source" data-download-version="0.1.2">Código-fonte</a>
+      </div>
+      <div class="github-strip" aria-label="Dados do repositório no GitHub">
+        <a href="https://github.com/codigocentral/code-terminal" data-track-cta="hero_github">Ver código no GitHub</a>
+        <span class="github-pill" id="gh-stars">Código aberto · GNU GPL v3</span>
+        <span class="github-pill" id="gh-downloads">28 downloads nas releases</span>
       </div>
     </header>
     <img class="preview" src="./assets/interface.png" width="1200" height="460" alt="Code Terminal no tema escuro, com abas de projeto e painéis de testes e Git lado a lado">
+
+    <section class="demo-box" aria-labelledby="demo-titulo">
+      <div class="demo-head">
+        <div>
+          <h2 id="demo-titulo">Veja o fluxo de trabalho</h2>
+          <p>Alterne entre os modos reais de uso do Code Terminal no dia a dia.</p>
+        </div>
+        <div class="demo-tabs" role="tablist" aria-label="Fluxos do Code Terminal">
+          <button type="button" class="demo-tab is-active" role="tab" aria-selected="true" data-demo-tab="projetos">Abas e painéis</button>
+          <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo-tab="persistente">Sessões persistentes</button>
+          <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo-tab="agentes">Agentes e SSH</button>
+        </div>
+      </div>
+      <pre class="demo-screen" data-demo-panel="projetos"><span class="dim">[sidebar]  api-pagamentos (2 painéis)   |  site-institucional   |  ssh: prod-01</span>
+<span class="ok">$</span> cargo test --workspace               <span class="dim">|</span> <span class="ok">$</span> git status -sb
+<span class="ok">ok</span> 142 tests passed in 1.8s            <span class="dim">|</span> ## feat/radar-codeterm
+                                       <span class="dim">|</span>  M src/terminal/tabs.rs</pre>
+      <pre class="demo-screen" data-demo-panel="persistente" hidden><span class="dim">[aba persistente ativa — sobrevive ao fechar a janela]</span>
+<span class="ok">$</span> docker compose logs -f worker
+<span class="dim">19:02:11</span> worker ready · 0 pending jobs
+<span class="ok">✓</span> Janela reaberta: sessão e histórico preservados sem derrubar o processo.</pre>
+      <pre class="demo-screen" data-demo-panel="agentes" hidden><span class="dim">[barra lateral · alertas de agentes de código e hosts ~/.ssh/config]</span>
+<span class="ok">●</span> claude-code · aguardando aprovação no branch feat/checkout
+<span class="dim">○</span> ssh prod-web-1 · conectado (latência 18 ms)
+<span class="dim">○</span> codex-cli   · testes concluídos sem falhas</pre>
+    </section>
+
     <section aria-labelledby="recursos">
       <h2 id="recursos">Recursos</h2>
       <div class="cards">
@@ -67,21 +142,54 @@
         <article><h3>Acompanhe conexões e agentes</h3><p>Abra os hosts do seu arquivo SSH em abas e veja na barra lateral os avisos dos agentes de código.</p></article>
       </div>
     </section>
+
     <section class="installation" aria-labelledby="instalacao">
       <h2 id="instalacao">Instalação e disponibilidade</h2>
-      <p><strong>macOS com Apple Silicon.</strong> Versão 0.1.2. Abra o DMG assinado e notarizado e arraste o Code Terminal para Aplicativos. Use <kbd>⌘V</kbd> para colar e <kbd>⌘C</kbd> para copiar a seleção. <a href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-macos-source.tar.gz">Código-fonte do pacote macOS</a>.</p>
+      <p><strong>macOS com Apple Silicon.</strong> Versão 0.1.2. Abra o DMG assinado e notarizado e arraste o Code Terminal para Aplicativos. Use <kbd>⌘V</kbd> para colar e <kbd>⌘C</kbd> para copiar a seleção. <a href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-macos-source.tar.gz" data-download-platform="macos_source" data-download-version="0.1.2">Código-fonte do pacote macOS</a>.</p>
       <p><strong>Windows x64.</strong> Execute o instalador <code>.exe</code> da versão 0.1.2. A instalação é por usuário. O arquivo está sem assinatura Authenticode.</p>
       <p><strong>Linux x64.</strong> Versão 0.1.2. Pacote testado no Debian 12 e no Ubuntu 24.04. Instale com <code>sudo apt install ./code-terminal_0.1.2_amd64.deb</code>.</p>
       <p><a href="https://github.com/codigocentral/code-terminal/releases/tag/v0.1.2">Notas da versão e verificação do download no GitHub</a></p>
       <p class="credits">Criado por Diogo Costa Santos, publicado pela Código Central e licenciado sob a GNU GPL v3 ou posterior.</p>
     </section>
+
+    <section aria-labelledby="ecossistema">
+      <h2 id="ecossistema">Da mesma equipe de engenharia</h2>
+      <p>Se o seu time usa agentes de código e quer levar revisão automatizada e IA para produção com governança, conheça as soluções da Código Central.</p>
+      <div class="ecosystem">
+        <article>
+          <h3>Scrutin — Revisão de código automatizada</h3>
+          <p>Revise pull requests e merge requests com regras reais do seu time, menos ruído e controle antes do deploy.</p>
+          <a class="button primary" href="https://scrutin.dev/" data-track-cta="ecossistema_scrutin">Conhecer o Scrutin</a>
+        </article>
+        <article>
+          <h3>Implementação de IA para empresas</h3>
+          <p>Diagnóstico técnico e implantação sob medida de agentes, automações e fluxos de engenharia com IA na sua operação.</p>
+          <a class="button" href="https://codigocentral.com.br/consultoria-ia" data-track-cta="ecossistema_consultoria_ia">Ver Implementação de IA</a>
+        </article>
+      </div>
+    </section>
   </main>
   <footer class="site-footer">
     <div class="content footer-inner">
       <a href="https://codigocentral.com.br/">Código Central</a>
+      <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
+      <a href="https://www.linkedin.com/company/73215845" rel="noopener noreferrer">LinkedIn</a>
+      <a href="https://www.youtube.com/@diogocostadev" rel="noopener noreferrer">YouTube</a>
+      <a href="https://www.instagram.com/diogocostadev" rel="noopener noreferrer">Instagram</a>
+      <a href="https://x.com/diogocostadev" rel="noopener noreferrer">X</a>
       <a href="https://codigocentral.com.br/contato">Contato</a>
-      <a href="https://codigocentral.com.br/PoliticaDePrivacidade">Política de Privacidade</a>
+      <a href="./privacidade.html">Privacidade</a>
     </div>
   </footer>
+
+  <aside id="cookie-banner" class="cookie-banner" aria-label="Preferências de cookies" hidden>
+    <p>Usamos Google Analytics 4 apenas para medir downloads por plataforma se você autorizar. Veja a <a href="./privacidade.html">Política de Privacidade</a>.</p>
+    <div class="cookie-actions">
+      <button type="button" id="cookie-reject" class="cookie-btn">Recusar</button>
+      <button type="button" id="cookie-accept" class="cookie-btn primary">Aceitar</button>
+    </div>
+  </aside>
+
+  <script src="./assets/site.js" defer></script>
 </body>
 </html>
