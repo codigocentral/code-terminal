@@ -52,13 +52,36 @@ main section { margin-top: 56px; }
 .installation h2 { scroll-margin-top: 96px; }
 .installation p { margin-top: 16px; }
 .installation .credits { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border); font-size: .875rem; color: var(--subtle); }
+.github-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 18px; font-size: .9rem; color: var(--subtle); }
+.github-strip a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.github-strip a:hover { color: var(--accent); }
+.github-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: .825rem; }
+.demo-box { margin-top: 28px; padding: 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.demo-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.demo-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.demo-tab { padding: 7px 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: .85rem; cursor: pointer; }
+.demo-tab.is-active { background: var(--accent); color: var(--background); border-color: transparent; font-weight: 650; }
+.demo-screen { margin: 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); color: var(--text); font: .85rem/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-x: auto; }
+.demo-screen .ok { color: var(--accent); }
+.demo-screen .dim { color: var(--subtle); }
+.ecosystem { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+.ecosystem article { display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.ecosystem .button { margin-top: auto; align-self: flex-start; }
+.cookie-banner { position: fixed; right: 16px; bottom: 16px; z-index: 40; max-width: 380px; padding: 14px 16px; background: rgba(19, 23, 28, 0.96); border: 1px solid var(--border); border-radius: 12px; font-size: .825rem; color: var(--muted); backdrop-filter: blur(8px); }
+.cookie-banner p { margin: 0; font-size: .825rem; line-height: 1.45; }
+.cookie-banner a { color: var(--accent); text-decoration: underline; }
+.cookie-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.cookie-btn { min-height: 34px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text); font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; }
+.cookie-btn.primary { background: var(--accent); color: var(--background); border-color: transparent; }
 .site-footer { border-top: 1px solid var(--border); }
-.footer-inner { display: flex; flex-wrap: wrap; gap: 20px; padding-block: 30px; font-size: .875rem; }
+.footer-inner { display: flex; flex-wrap: wrap; gap: 16px 20px; padding-block: 30px; font-size: .875rem; }
 @media (max-width: 800px) {
   .desktop-nav { display: none; }
   .mobile-nav { display: block; }
   main.content { padding-top: 56px; }
-  .cards { grid-template-columns: 1fr; }
+  .cards, .ecosystem { grid-template-columns: 1fr; }
+  .cookie-banner { left: 12px; right: 12px; bottom: 12px; max-width: none; padding: 10px 12px; }
+  .cookie-actions { margin-top: 8px; }
 }
 @media (max-width: 380px) {
   .title { gap: 12px; }

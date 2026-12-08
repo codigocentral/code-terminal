@@ -1,0 +1,28 @@
+# Code Terminal
+
+> Terminal de código aberto da Código Central para macOS (Apple Silicon), Windows x64 e Linux x64, com abas verticais, painéis divididos, sessões persistentes, SSH e acompanhamento de agentes de código.
+
+## Resumo
+- Site oficial: https://codeterminal.codigocentral.com.br/
+- Repositório GitHub: https://github.com/codigocentral/code-terminal
+- Releases e downloads: https://github.com/codigocentral/code-terminal/releases/latest
+- Versão atual: 0.1.2
+- Licença: GNU GPL v3 ou posterior (código aberto, gratuito)
+- Autor / Publicador: Diogo Costa Santos / Código Central (https://codigocentral.com.br/)
+
+## Recursos principais
+- Abas verticais organizadas por projeto e painéis divididos lado a lado.
+- Abas persistentes que mantêm o shell em execução mesmo ao fechar a janela.
+- Integração com hosts do arquivo `~/.ssh/config`.
+- Barra lateral com avisos e estado de agentes de código em execução.
+
+## Downloads (v0.1.2)
+- macOS Apple Silicon (DMG assinado e notarizado): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-macos-arm64-notarized.dmg
+- Windows x64 (.exe): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-windows-x64-setup.exe
+- Linux x64 (.deb Debian 12 / Ubuntu 24.04): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/code-terminal_0.1.2_amd64.deb
+- Código-fonte (.tar.gz): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-source.tar.gz
+
+## Ecossistema Código Central
+- Scrutin (revisão de código automatizada com IA): https://scrutin.dev/
+- Implementação de IA para empresas: https://codigocentral.com.br/consultoria-ia
+- Política de Privacidade: https://codeterminal.codigocentral.com.br/privacidade.html

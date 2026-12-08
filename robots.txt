@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://codeterminal.codigocentral.com.br/sitemap.xml
