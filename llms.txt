@@ -18,6 +18,7 @@
 
 ## Downloads (v0.1.2)
 - macOS Apple Silicon (DMG assinado e notarizado): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-macos-arm64-notarized.dmg
+- macOS Apple Silicon (Homebrew): `brew install --cask codigocentral/tap/code-terminal` (https://github.com/codigocentral/homebrew-tap)
 - Windows x64 (.exe): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-windows-x64-setup.exe
 - Linux x64 (.deb Debian 12 / Ubuntu 24.04): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/code-terminal_0.1.2_amd64.deb
 - Código-fonte (.tar.gz): https://github.com/codigocentral/code-terminal/releases/download/v0.1.2/CodeTerminal-0.1.2-source.tar.gz

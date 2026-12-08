@@ -88,3 +88,5 @@ main section { margin-top: 56px; }
   .title img { width: 52px; height: 52px; }
   .button { padding-inline: 14px; }
 }
+
+.install-cmd{margin:10px 0 18px;padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(15,17,22,.85);overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9rem;color:#e6edf3}
