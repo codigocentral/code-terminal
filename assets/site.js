@@ -77,7 +77,7 @@
     document.querySelectorAll('[data-download-platform]').forEach(function (el) {
       el.addEventListener('click', function () {
         var platform = el.getAttribute('data-download-platform') || 'unknown';
-        var version = el.getAttribute('data-download-version') || '0.1.2';
+        var version = el.getAttribute('data-download-version') || '0.1.3';
         trackEvent('code_terminal_download', {
           platform: platform,
           version: version,
