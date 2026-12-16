@@ -105,7 +105,7 @@ Atualizacao correta:
 
 - O nome do pacote Debian e sempre `code-terminal`.
 - A versao vem de `Cargo.toml`.
-- Instalar `code-terminal_0.1.2_amd64.deb` sobre `0.1.1` atualiza o mesmo pacote.
+- Instalar `code-terminal_0.1.3_amd64.deb` sobre `0.1.2` atualiza o mesmo pacote.
 - Nao mude o nome do pacote se quiser manter upgrades pelo gerenciador de pacotes.
 
 Se a distribuicao nao usar `.deb`, use o `.tar.gz` gerado e instale manualmente

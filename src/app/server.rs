@@ -27,6 +27,9 @@ pub struct OpenRequest {
     /// Diretório onde o shell da janela nova começa (o do cliente).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<PathBuf>,
+    /// Programa e argumentos a rodar no lugar do shell (`-e`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
     /// Fecha a janela logo depois do primeiro frame (para medir a abertura).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub close_after_first_frame: bool,
@@ -279,6 +282,7 @@ mod tests {
 
         let request = OpenRequest {
             cwd: Some(PathBuf::from("/tmp")),
+            command: Some(vec!["htop".into(), "-d".into(), "5".into()]),
             close_after_first_frame: false,
         };
         let reply = request_window(&path, &request).unwrap().unwrap();
@@ -362,7 +366,7 @@ mod tests {
         assert!(reply.error.unwrap().contains("in time"));
         let failing = OpenRequest {
             cwd: Some(PathBuf::from("/")),
-            close_after_first_frame: false,
+            ..OpenRequest::default()
         };
         let reply = request_window(&path, &failing).unwrap().unwrap();
         assert_eq!(reply, OpenReply::failed("no window"));
@@ -380,10 +384,20 @@ mod tests {
     fn test_protocol_shape_and_env_switch() {
         let json = serde_json::to_string(&OpenRequest {
             cwd: Some(PathBuf::from("/x")),
+            command: None,
             close_after_first_frame: true,
         })
         .unwrap();
         assert_eq!(json, r#"{"cwd":"/x","close_after_first_frame":true}"#);
+        // Cliente antigo (sem `command`) continua valendo.
+        let old: OpenRequest = serde_json::from_str(r#"{"cwd":"/x"}"#).unwrap();
+        assert_eq!(old.command, None);
+        let with_command = serde_json::to_string(&OpenRequest {
+            command: Some(vec!["htop".into()]),
+            ..OpenRequest::default()
+        })
+        .unwrap();
+        assert_eq!(with_command, r#"{"command":["htop"]}"#);
         assert_eq!(
             serde_json::to_string(&OpenRequest::default()).unwrap(),
             "{}"

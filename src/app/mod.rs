@@ -2,6 +2,7 @@ pub mod api;
 pub mod assistant;
 pub mod event;
 pub mod frame_bench;
+pub mod launch;
 pub mod notifications;
 pub mod plugins;
 #[cfg(unix)]

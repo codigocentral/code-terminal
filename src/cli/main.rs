@@ -1532,9 +1532,31 @@ mod tests {
             .block_on(run(cli))
     }
 
+    /// Endereço onde ninguém escuta, nunca. A porta 0 não aceita conexão em
+    /// nenhum sistema. Antes era uma porta efêmera que o teste liberava: no
+    /// Windows o próximo `bind(:0)` de outro teste em paralelo (um terminal
+    /// falso) pegava a mesma porta, o "servidor morto" respondia e o falso
+    /// recebia um `tab.list` a mais (INTEG-94daadb4).
     fn free_addr() -> String {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().to_string()
+        DEAD_ADDR.to_string()
+    }
+
+    const DEAD_ADDR: &str = "127.0.0.1:0";
+
+    #[test]
+    fn test_dead_addr_never_collides_with_a_fake_server() {
+        // Muitos terminais falsos de pé ao mesmo tempo: nenhum ganha a porta
+        // do endereço morto, e conectar nele sempre falha.
+        let fakes: Vec<_> = (0..8).map(|_| fake_terminal()).collect();
+        assert!(fakes.iter().all(|(addr, _)| addr != &free_addr()));
+        assert!(std::net::TcpStream::connect(free_addr()).is_err());
+        assert!(matches!(
+            run_args(&["-s", &free_addr(), "list-tabs"]),
+            Err(CliError::ServerNotRunning(a)) if a == DEAD_ADDR
+        ));
+        assert!(fakes
+            .iter()
+            .all(|(_, calls)| calls.lock().unwrap().is_empty()));
     }
 
     #[test]

@@ -228,6 +228,12 @@ fn write_modes(out: &mut String, modes: &TerminalModes) {
         let _ = write!(out, "\x1b[?{mode}h");
     }
     let _ = write!(out, "\x1b[?1006{}", flag(modes.sgr_mouse));
+    // Protocolo de teclado do kitty da tela em uso (o vim anexado de novo
+    // continua recebendo Shift+Enter distinto).
+    let kitty = modes.kitty_keyboard_flags();
+    if kitty != 0 {
+        let _ = write!(out, "\x1b[={kitty};1u");
+    }
 }
 
 #[cfg(test)]
@@ -239,6 +245,19 @@ mod tests {
         let mut grid = Grid::new(cols, rows);
         Parser::new(&mut grid).process(input);
         grid
+    }
+
+    /// As flags do teclado do kitty voltam no anexo (tela em uso).
+    #[test]
+    fn test_kitty_keyboard_flags_survive_replay() {
+        let plain = grid_after(10, 2, b"oi");
+        assert!(!String::from_utf8_lossy(&screen_to_ansi(&plain)).contains("\x1b[="));
+        let original = grid_after(10, 2, b"\x1b[?1049h\x1b[>1u");
+        for replay in [screen_to_ansi(&original), history_to_ansi(&original)] {
+            let replayed = grid_after(10, 2, &replay);
+            assert!(replayed.modes().alternate_buffer);
+            assert_eq!(replayed.modes().kitty_keyboard_flags(), 1);
+        }
     }
 
     /// Reproduzir a tela num grid novo dá a mesma tela (texto, cores, cursor).

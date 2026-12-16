@@ -338,69 +338,14 @@ struct StoppableReader {
 #[cfg(target_os = "linux")]
 impl StoppableReader {
     fn spawn(
-        mut file: std::fs::File,
+        file: std::fs::File,
         output_tx: Sender<PtyChunk>,
         pid: Option<u32>,
     ) -> std::io::Result<Self> {
-        use std::os::fd::AsRawFd;
         let (stop, wake) = std::os::unix::net::UnixStream::pair()?;
         let thread = thread::Builder::new()
             .name("pty-reader".into())
-            .spawn(move || {
-                let mut buf = [0u8; 4096];
-                let mut fds = [
-                    libc::pollfd {
-                        fd: file.as_raw_fd(),
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                    libc::pollfd {
-                        fd: wake.as_raw_fd(),
-                        events: libc::POLLIN,
-                        revents: 0,
-                    },
-                ];
-                loop {
-                    // SAFETY: `fds` é um vetor válido de 2 pollfd que vive
-                    // durante a chamada.
-                    let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
-                    if ready < 0 {
-                        if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
-                        {
-                            continue;
-                        }
-                        break;
-                    }
-                    if fds[1].revents != 0 {
-                        debug!("Leitura do PTY parada");
-                        return;
-                    }
-                    if fds[0].revents == 0 {
-                        continue;
-                    }
-                    match file.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            let chunk = PtyChunk {
-                                data: buf[..n].to_vec(),
-                                replay: false,
-                            };
-                            if output_tx.send(chunk).is_err() {
-                                break;
-                            }
-                            wake_output_listener();
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(e) => {
-                            // EIO: o programa saiu (o lado dele do PTY fechou).
-                            debug!(error = %e, ?pid, "PTY fechado");
-                            break;
-                        }
-                    }
-                }
-                // Acorda a UI também no fim: ela precisa ver que o processo saiu.
-                wake_output_listener();
-            })?;
+            .spawn(move || pty_read_loop(file, wake, output_tx, pid))?;
         Ok(Self {
             stop,
             thread: Some(thread),
@@ -415,6 +360,111 @@ impl StoppableReader {
             let _ = thread.join();
         }
     }
+}
+
+/// O que a espera do `poll` do leitor do PTY resolveu.
+#[cfg(target_os = "linux")]
+enum PollOutcome {
+    /// Interrompido ou sem nada para ler: espera de novo.
+    Retry,
+    /// Pediram para parar.
+    Stop,
+    /// O `poll` falhou: encerra a leitura.
+    Closed,
+    /// Há bytes do PTY para ler.
+    Readable,
+}
+
+/// Espera o PTY (`fds[0]`) ou o aviso de parada (`fds[1]`).
+#[cfg(target_os = "linux")]
+fn wait_readable(fds: &mut [libc::pollfd; 2]) -> PollOutcome {
+    // SAFETY: `fds` é um vetor válido de 2 pollfd que vive durante a chamada.
+    let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, -1) };
+    if ready < 0 {
+        let interrupted = std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted;
+        return if interrupted {
+            PollOutcome::Retry
+        } else {
+            PollOutcome::Closed
+        };
+    }
+    if fds[1].revents != 0 {
+        return PollOutcome::Stop;
+    }
+    if fds[0].revents == 0 {
+        return PollOutcome::Retry;
+    }
+    PollOutcome::Readable
+}
+
+/// Lê um pedaço do PTY e o entrega. `false`: acabou (EOF, erro ou ouvinte sumiu).
+#[cfg(target_os = "linux")]
+fn forward_pty_chunk(
+    file: &mut std::fs::File,
+    buf: &mut [u8],
+    output_tx: &Sender<PtyChunk>,
+    pid: Option<u32>,
+) -> bool {
+    match file.read(buf) {
+        Ok(0) => false,
+        Ok(n) => {
+            let chunk = PtyChunk {
+                data: buf[..n].to_vec(),
+                replay: false,
+            };
+            if output_tx.send(chunk).is_err() {
+                return false;
+            }
+            wake_output_listener();
+            true
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => true,
+        Err(e) => {
+            // EIO: o programa saiu (o lado dele do PTY fechou).
+            debug!(error = %e, ?pid, "PTY fechado");
+            false
+        }
+    }
+}
+
+/// Corpo da thread do leitor: lê o PTY até EOF, erro ou pedido de parada.
+#[cfg(target_os = "linux")]
+fn pty_read_loop(
+    mut file: std::fs::File,
+    wake: std::os::unix::net::UnixStream,
+    output_tx: Sender<PtyChunk>,
+    pid: Option<u32>,
+) {
+    use std::os::fd::AsRawFd;
+    let mut buf = [0u8; 4096];
+    let mut fds = [
+        libc::pollfd {
+            fd: file.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: wake.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    loop {
+        match wait_readable(&mut fds) {
+            PollOutcome::Retry => continue,
+            PollOutcome::Stop => {
+                debug!("Leitura do PTY parada");
+                return;
+            }
+            PollOutcome::Closed => break,
+            PollOutcome::Readable => {}
+        }
+        if !forward_pty_chunk(&mut file, &mut buf, &output_tx, pid) {
+            break;
+        }
+    }
+    // Acorda a UI também no fim: ela precisa ver que o processo saiu.
+    wake_output_listener();
 }
 
 impl Pty {

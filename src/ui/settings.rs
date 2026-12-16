@@ -909,14 +909,7 @@ impl SettingsScreen {
             return outcome;
         }
         if let Some(id) = self.capturing {
-            match key {
-                SettingsInputKey::Escape => self.capturing = None,
-                // Tecla que não vira atalho válido: continua esperando.
-                SettingsInputKey::Captured(binding) if self.keybindings.set(id, &binding) => {
-                    self.capturing = None;
-                }
-                _ => {}
-            }
+            self.capture_key(id, key);
             return SettingsOutcome::None;
         }
         let total = self.rows().len();
@@ -939,35 +932,56 @@ impl SettingsScreen {
                 self.switch_section(false);
                 SettingsOutcome::None
             }
-            SettingsInputKey::Enter => match self.rows().get(self.selected).map(|r| r.kind) {
-                Some(RowKind::Action) | Some(RowKind::Shortcut) => self.activate(self.selected),
-                _ => SettingsOutcome::Save,
-            },
-            SettingsInputKey::Escape => {
-                if self.query.is_empty() {
-                    SettingsOutcome::Cancel
-                } else {
-                    self.query.clear();
-                    self.selected = 0;
-                    SettingsOutcome::None
-                }
-            }
-            SettingsInputKey::Char(c) => {
-                if self.section() == SettingsSection::Shortcuts && !c.is_control() {
-                    self.query.push(c);
-                    self.selected = 0;
-                    self.first = 0;
-                }
-                SettingsOutcome::None
-            }
-            SettingsInputKey::Backspace => {
-                if self.query.pop().is_some() {
-                    self.selected = 0;
-                }
-                SettingsOutcome::None
-            }
+            SettingsInputKey::Enter => self.enter_key(),
+            SettingsInputKey::Escape => self.escape_key(),
+            SettingsInputKey::Char(c) => self.char_key(c),
+            SettingsInputKey::Backspace => self.backspace_key(),
             SettingsInputKey::Captured(_) => SettingsOutcome::None,
         }
+    }
+
+    /// Tecla enquanto espera o atalho da linha `id`.
+    fn capture_key(&mut self, id: &'static str, key: SettingsInputKey) {
+        match key {
+            SettingsInputKey::Escape => self.capturing = None,
+            // Tecla que não vira atalho válido: continua esperando.
+            SettingsInputKey::Captured(binding) if self.keybindings.set(id, &binding) => {
+                self.capturing = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn enter_key(&mut self) -> SettingsOutcome {
+        match self.rows().get(self.selected).map(|r| r.kind) {
+            Some(RowKind::Action) | Some(RowKind::Shortcut) => self.activate(self.selected),
+            _ => SettingsOutcome::Save,
+        }
+    }
+
+    fn escape_key(&mut self) -> SettingsOutcome {
+        if self.query.is_empty() {
+            return SettingsOutcome::Cancel;
+        }
+        self.query.clear();
+        self.selected = 0;
+        SettingsOutcome::None
+    }
+
+    fn char_key(&mut self, c: char) -> SettingsOutcome {
+        if self.section() == SettingsSection::Shortcuts && !c.is_control() {
+            self.query.push(c);
+            self.selected = 0;
+            self.first = 0;
+        }
+        SettingsOutcome::None
+    }
+
+    fn backspace_key(&mut self) -> SettingsOutcome {
+        if self.query.pop().is_some() {
+            self.selected = 0;
+        }
+        SettingsOutcome::None
     }
 
     /// Roda do mouse: move a seleção `lines` linhas, parando nas pontas.

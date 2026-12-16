@@ -105,43 +105,51 @@ impl FrameBench {
         let started = *self.phase_started.get_or_insert(now);
         let elapsed = now - started;
         match self.phase {
-            Phase::Warmup => {
-                if elapsed >= WARMUP {
-                    self.vsync = percentile(&self.intervals, 0.5).max(Duration::from_millis(1));
-                    self.finish_phase("repouso");
-                    let command = format!("cat '{}'; echo {MARK}\r", self.file.display());
-                    let _ = app.write_to_active_tab(command.as_bytes());
-                    self.start(Phase::Cat, now);
-                }
-            }
-            Phase::Cat => {
-                if screen_has_line(app, MARK) || elapsed >= CAT_TIMEOUT {
-                    self.finish_phase("cat");
-                    self.start(Phase::Scroll, now);
-                }
-            }
-            Phase::Scroll => {
-                if let Some(grid) = app.active_tab_mut().and_then(|tab| tab.grid_mut()) {
-                    let moved = if self.scroll_up {
-                        grid.scroll_up_lines(3)
-                    } else {
-                        grid.scroll_down_lines(3)
-                    };
-                    if !moved {
-                        self.scroll_up = !self.scroll_up;
-                    }
-                }
-                if elapsed >= SCROLL {
-                    if let Some(grid) = app.active_tab_mut().and_then(|tab| tab.grid_mut()) {
-                        grid.scroll_to_bottom();
-                    }
-                    self.finish_phase("rolagem");
-                    self.start(Phase::Echo, now);
-                }
-            }
+            Phase::Warmup => self.warmup_step(app, now, elapsed),
+            Phase::Cat => self.cat_step(app, now, elapsed),
+            Phase::Scroll => self.scroll_step(app, now, elapsed),
             Phase::Echo => return self.echo_step(app, now),
         }
         BenchStep::Continue
+    }
+
+    fn warmup_step(&mut self, app: &mut AppState, now: Instant, elapsed: Duration) {
+        if elapsed < WARMUP {
+            return;
+        }
+        self.vsync = percentile(&self.intervals, 0.5).max(Duration::from_millis(1));
+        self.finish_phase("repouso");
+        let command = format!("cat '{}'; echo {MARK}\r", self.file.display());
+        let _ = app.write_to_active_tab(command.as_bytes());
+        self.start(Phase::Cat, now);
+    }
+
+    fn cat_step(&mut self, app: &mut AppState, now: Instant, elapsed: Duration) {
+        if screen_has_line(app, MARK) || elapsed >= CAT_TIMEOUT {
+            self.finish_phase("cat");
+            self.start(Phase::Scroll, now);
+        }
+    }
+
+    fn scroll_step(&mut self, app: &mut AppState, now: Instant, elapsed: Duration) {
+        if let Some(grid) = app.active_tab_mut().and_then(|tab| tab.grid_mut()) {
+            let moved = if self.scroll_up {
+                grid.scroll_up_lines(3)
+            } else {
+                grid.scroll_down_lines(3)
+            };
+            if !moved {
+                self.scroll_up = !self.scroll_up;
+            }
+        }
+        if elapsed < SCROLL {
+            return;
+        }
+        if let Some(grid) = app.active_tab_mut().and_then(|tab| tab.grid_mut()) {
+            grid.scroll_to_bottom();
+        }
+        self.finish_phase("rolagem");
+        self.start(Phase::Echo, now);
     }
 
     fn start(&mut self, phase: Phase, now: Instant) {

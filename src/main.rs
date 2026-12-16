@@ -16,7 +16,9 @@ use code_terminal::multiplexer::socket_api::{ApiServer, ApiServerConfig};
 use code_terminal::terminal::modes::CursorKeysMode;
 use code_terminal::ui::command_palette::{PaletteAction, PaletteInputKey};
 use code_terminal::ui::hover::Hover;
-use code_terminal::ui::key_encoding::{encode_key, KeyMods};
+use code_terminal::ui::key_encoding::{
+    encode_key_event, KeyEventKind, KeyInput, KeyMods, KITTY_REPORT_EVENTS,
+};
 use code_terminal::ui::mouse_report::{self, MouseAction, MouseButton as ReportButton, MouseMods};
 use code_terminal::ui::mouse_selection::{MouseButton, MouseSelectionEvent};
 use code_terminal::ui::overlay_hits::{self, OverlayKind, OverlayMouse};
@@ -29,6 +31,8 @@ use code_terminal::ui::window::{
 use parking_lot::{Mutex, RwLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use winit::{
     event::{ElementState, Event, KeyEvent, Modifiers, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy},
@@ -40,6 +44,9 @@ use winit::{
 #[derive(Debug, PartialEq, Eq)]
 enum KeyOutcome {
     Handled,
+    /// A tecla foi ao programa no terminal: a soltura dela também pode ir
+    /// (protocolo de teclado do kitty, flag 2).
+    SentToTerminal,
     CloseWindow,
 }
 
@@ -219,11 +226,39 @@ fn window_attributes(
 ) -> WindowAttributes {
     let forced = forced_window_size();
     let size = forced.unwrap_or(size);
-    WindowAttributes::default()
+    let attributes = WindowAttributes::default()
         .with_title(title)
         .with_inner_size(winit::dpi::LogicalSize::new(size.0, size.1))
         .with_maximized(window.start_maximized && forced.is_none())
-        .with_visible(false)
+        .with_visible(false);
+    with_app_id(attributes)
+}
+
+/// `app_id` (Wayland) e `WM_CLASS` (X11) = [`code_terminal::platform::APP_ID`].
+/// Sem isso a janela fica com a classe vazia no Hyprland/Sway e as regras de
+/// janela do compositor não a encontram. O winit grava os dois no mesmo campo.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+))]
+fn with_app_id(attributes: WindowAttributes) -> WindowAttributes {
+    use code_terminal::platform::APP_ID;
+    use winit::platform::wayland::WindowAttributesExtWayland;
+    attributes.with_name(APP_ID, APP_ID)
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "freebsd",
+    target_os = "dragonfly",
+    target_os = "netbsd",
+    target_os = "openbsd"
+)))]
+fn with_app_id(attributes: WindowAttributes) -> WindowAttributes {
+    attributes
 }
 
 /// Tamanho pedido em `CODE_TERMINAL_WINDOW_SIZE` (`1280x800`).
@@ -258,7 +293,7 @@ fn close_window(window_manager: &mut WindowManager, id: WindowId, elwt: &ActiveE
     {
         app.sync_persistent_meta(true);
     }
-    if !server_mode() {
+    if !server_mode() && !explicit_launch() {
         save_workspace_of(window_manager, id);
     }
     if !window_manager.close_window(id) {
@@ -317,6 +352,15 @@ fn server_mode() -> bool {
     SERVER_MODE.load(Ordering::Relaxed)
 }
 
+/// Aberto com `--dir` ou `-e`: a janela mostra só o que foi pedido, sem
+/// restaurar nem regravar o workspace salvo (senão `code-terminal -e htop`
+/// trocaria as tabs da próxima abertura por um htop).
+static EXPLICIT_LAUNCH: AtomicBool = AtomicBool::new(false);
+
+fn explicit_launch() -> bool {
+    EXPLICIT_LAUNCH.load(Ordering::Relaxed)
+}
+
 /// Janelas do modo servidor esperando o primeiro frame para responder.
 type PendingOpens = std::collections::HashMap<WindowId, PendingOpen>;
 
@@ -330,13 +374,18 @@ struct PendingOpen {
 /// pode sair). Sem servidor, ou se ele falhar, devolve `false` e a janela
 /// abre aqui mesmo.
 #[cfg(unix)]
-fn open_via_server(startup: std::time::Instant, measure: bool) -> bool {
+fn open_via_server(
+    startup: std::time::Instant,
+    measure: bool,
+    launch: &code_terminal::app::launch::LaunchArgs,
+) -> bool {
     use code_terminal::app::server;
     if server::server_disabled_by_env() {
         return false;
     }
     let request = server::OpenRequest {
-        cwd: std::env::current_dir().ok(),
+        cwd: launch.cwd_or(std::env::current_dir().ok()),
+        command: launch.command.clone(),
         close_after_first_frame: measure,
     };
     match server::request_window(&server::default_server_socket(), &request) {
@@ -388,6 +437,7 @@ fn start_server(
     let guard = server::start(&path, move |request, reply| {
         let message = WindowEventMsg::ServerOpen {
             cwd: request.cwd,
+            command: request.command,
             close_after_first_frame: request.close_after_first_frame,
             reply: reply.clone(),
         };
@@ -420,6 +470,7 @@ fn open_server_window(
         position: None,
         config: config.window.clone(),
         cwd: request.cwd,
+        command: request.command,
     };
     let result = window_manager.create_window(create_info, || {
         let window = elwt
@@ -452,6 +503,7 @@ fn open_server_window(
 /// Pedido de janela vindo do socket do servidor.
 struct PendingRequest {
     cwd: Option<std::path::PathBuf>,
+    command: Option<Vec<String>>,
     close_after_first_frame: bool,
     reply: std::sync::mpsc::Sender<Result<u64, String>>,
 }
@@ -501,17 +553,27 @@ fn main() -> Result<()> {
     let startup = std::time::Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let wants_server = args.iter().any(|arg| arg == "--server");
+    // `--dir <pasta>` e `-e <comando...>` (padrão do xdg-terminal-exec).
+    let caller_dir = std::env::current_dir().ok();
+    let launch = match code_terminal::app::launch::LaunchArgs::parse(&args, caller_dir.as_deref()) {
+        Ok(launch) => launch,
+        Err(e) => {
+            eprintln!("code-terminal: {e}");
+            std::process::exit(2);
+        }
+    };
     // Para medir a abertura: sai logo depois do primeiro frame.
     let exit_after_first_frame = std::env::var_os("CODE_TERMINAL_EXIT_AFTER_FIRST_FRAME").is_some();
     // Servidor de pé: só pede a janela e sai (antes de carregar qualquer coisa).
     #[cfg(unix)]
     if !wants_server
         && !args.iter().any(|arg| arg == "--snapshot")
-        && open_via_server(startup, exit_after_first_frame)
+        && open_via_server(startup, exit_after_first_frame, &launch)
     {
         return Ok(());
     }
     SERVER_MODE.store(wants_server, Ordering::Relaxed);
+    EXPLICIT_LAUNCH.store(launch.is_explicit(), Ordering::Relaxed);
 
     code_terminal::utils::logging::init_logging();
     // As fontes carregam em paralelo com a janela e a GPU.
@@ -591,6 +653,10 @@ fn main() -> Result<()> {
     let mut pending_opens = PendingOpens::new();
 
     let mut modifiers = Modifiers::default();
+    // Teclas cujo aperto foi ao programa: só elas mandam a soltura (flag 2 do
+    // kitty). Atalho do terminal consome o aperto e não vaza a soltura.
+    let mut keys_sent_to_terminal: std::collections::HashSet<PhysicalKey> =
+        std::collections::HashSet::new();
     let mut mouse_pressed = false;
     // Aperto que um painel aberto consumiu: a soltura dele não vai ao terminal.
     let mut overlay_press = overlay_hits::OverlayPress::default();
@@ -645,6 +711,7 @@ fn main() -> Result<()> {
                     position,
                     config: config.window.clone(),
                     cwd: None,
+                    command: None,
                 };
                 let result = window_manager.create_window(create_info, || {
                     let window = elwt
@@ -659,11 +726,13 @@ fn main() -> Result<()> {
             }
             WindowEventMsg::ServerOpen {
                 cwd,
+                command,
                 close_after_first_frame,
                 reply,
             } => {
                 let request = PendingRequest {
                     cwd,
+                    command,
                     close_after_first_frame,
                     reply,
                 };
@@ -722,7 +791,8 @@ fn main() -> Result<()> {
                     size,
                     position: None,
                     config: config.window.clone(),
-                    cwd: None,
+                    cwd: launch.dir.clone(),
+                    command: launch.command.clone(),
                 };
 
                 match window_manager.create_primary_window(create_info, || {
@@ -733,7 +803,9 @@ fn main() -> Result<()> {
                 }) {
                     Ok(window_id) => {
                         init_window_gpu(&mut window_manager, window_id);
-                        restore_workspace(&mut window_manager, window_id);
+                        if !explicit_launch() {
+                            restore_workspace(&mut window_manager, window_id);
+                        }
                         attach_persistent_tabs(&mut window_manager, window_id);
                         enable_plugins(&mut window_manager, window_id);
                     }
@@ -830,11 +902,18 @@ fn main() -> Result<()> {
                 } => {
                     if key_event.state == ElementState::Pressed {
                         if let Some(ref mut app) = window.app_state {
-                            should_close =
-                                handle_key_input(key_event, app, modifiers, &event_proxy)
-                                    == KeyOutcome::CloseWindow;
+                            let outcome = handle_key_input(key_event, app, modifiers, &event_proxy);
+                            if outcome == KeyOutcome::SentToTerminal {
+                                keys_sent_to_terminal.insert(key_event.physical_key);
+                            }
+                            should_close = outcome == KeyOutcome::CloseWindow;
                         }
                     } else {
+                        if keys_sent_to_terminal.remove(&key_event.physical_key) {
+                            if let Some(ref mut app) = window.app_state {
+                                handle_key_release(key_event, app, modifiers);
+                            }
+                        }
                         redraw = false;
                     }
                 }
@@ -1210,26 +1289,8 @@ fn handle_mouse_button(
         }
         ElementState::Pressed => {
             *mouse_pressed = true;
-            let now = std::time::Instant::now();
-
-            // Detecta double/triple click
-            if now.duration_since(*last_click_time).as_millis() < 500 {
-                *click_count += 1;
-            } else {
-                *click_count = 1;
-            }
-            *last_click_time = now;
-
-            if let Some(grid) = app.active_tab_mut().and_then(|tab| tab.grid_mut()) {
-                if *click_count >= 3 {
-                    grid.select_line_at(row);
-                } else if *click_count == 2 {
-                    grid.select_word_at(row, col);
-                } else {
-                    use code_terminal::terminal::grid::SelectionKind;
-                    grid.start_selection(row, col, SelectionKind::Normal);
-                }
-            }
+            register_click(last_click_time, click_count);
+            start_click_selection(app, row, col, *click_count);
             if *click_count >= 3 {
                 *click_count = 0;
             }
@@ -1253,6 +1314,30 @@ fn handle_mouse_button(
                 app.copy_on_select();
             }
         }
+    }
+}
+
+/// Detecta double/triple click: cliques em menos de 500 ms somam.
+fn register_click(last_click_time: &mut std::time::Instant, click_count: &mut u32) {
+    let now = std::time::Instant::now();
+    if now.duration_since(*last_click_time).as_millis() < 500 {
+        *click_count += 1;
+    } else {
+        *click_count = 1;
+    }
+    *last_click_time = now;
+}
+
+/// Linha (triplo), palavra (duplo) ou seleção normal (simples).
+fn start_click_selection(app: &mut AppState, row: usize, col: usize, click_count: u32) {
+    use code_terminal::terminal::grid::SelectionKind;
+    let Some(grid) = app.active_tab_mut().and_then(|tab| tab.grid_mut()) else {
+        return;
+    };
+    match click_count {
+        3.. => grid.select_line_at(row),
+        2 => grid.select_word_at(row, col),
+        _ => grid.start_selection(row, col, SelectionKind::Normal),
     }
 }
 
@@ -1682,13 +1767,17 @@ fn handle_key_input(
     let app_cursor = app
         .active_tab_grid()
         .is_some_and(|grid| grid.modes().cursor_keys == CursorKeysMode::Application);
-    let key_mods = KeyMods { shift, alt, ctrl };
-    if let Some(bytes) = encode_key(
-        &key_event.logical_key,
-        key_event.text.as_deref(),
-        key_mods,
-        app_cursor,
-    ) {
+    // Protocolo de teclado do kitty, se o programa pediu (CSI > flags u).
+    let kitty_flags = app
+        .active_tab_grid()
+        .map_or(0, |grid| grid.modes().kitty_keyboard_flags());
+    let kind = if key_event.repeat {
+        KeyEventKind::Repeat
+    } else {
+        KeyEventKind::Press
+    };
+    let input = key_input(key_event, KeyMods { shift, alt, ctrl }, kind);
+    if let Some(bytes) = encode_key_event(&input, app_cursor, kitty_flags) {
         // Digitar volta a visão para o fim do histórico.
         if let Some(grid) = app.active_tab_mut().and_then(|tab| tab.grid_mut()) {
             if grid.scroll_offset() > 0 {
@@ -1700,8 +1789,53 @@ fn handle_key_input(
             return KeyOutcome::Handled;
         }
         write_to_active_terminal(app, &bytes, "key input");
+        return KeyOutcome::SentToTerminal;
     }
     KeyOutcome::Handled
+}
+
+/// Monta a tecla para o encoder, com a tecla sem modificadores (o código do
+/// protocolo do kitty é o da tecla sem Shift) e a tecla física.
+fn key_input(key_event: &KeyEvent, mods: KeyMods, kind: KeyEventKind) -> KeyInput<'_> {
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    let unmodified_key = Some(key_event.key_without_modifiers());
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    let unmodified_key = None;
+    KeyInput {
+        logical_key: &key_event.logical_key,
+        unmodified_key,
+        physical_key: match key_event.physical_key {
+            PhysicalKey::Code(code) => Some(code),
+            PhysicalKey::Unidentified(_) => None,
+        },
+        text: key_event.text.as_deref(),
+        mods,
+        kind,
+    }
+}
+
+/// Soltura de tecla: vai ao programa só se ele pediu os eventos (flag 2 do
+/// protocolo de teclado do kitty). Quem chama garante que o aperto da mesma
+/// tecla foi ao programa.
+fn handle_key_release(key_event: &KeyEvent, app: &mut AppState, modifiers: Modifiers) {
+    let Some(grid) = app.active_tab_grid() else {
+        return;
+    };
+    let kitty_flags = grid.modes().kitty_keyboard_flags();
+    if kitty_flags & KITTY_REPORT_EVENTS == 0 {
+        return;
+    }
+    let app_cursor = grid.modes().cursor_keys == CursorKeysMode::Application;
+    let mods = modifiers.state();
+    let key_mods = KeyMods {
+        shift: mods.shift_key(),
+        alt: mods.alt_key(),
+        ctrl: mods.control_key(),
+    };
+    let input = key_input(key_event, key_mods, KeyEventKind::Release);
+    if let Some(bytes) = encode_key_event(&input, app_cursor, kitty_flags) {
+        write_to_active_terminal(app, &bytes, "key release");
+    }
 }
 
 fn handle_palette_key(

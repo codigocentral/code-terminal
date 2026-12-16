@@ -201,13 +201,9 @@ impl SearchBar {
             self.query.to_lowercase()
         };
         // A expressão é compilada uma vez (antes era uma por linha).
-        let regex = if self.options.regex {
-            match regex::Regex::new(&search_pattern) {
-                Ok(re) => Some(re),
-                Err(_) => return result,
-            }
-        } else {
-            None
+        let regex = match self.compile_regex(&search_pattern) {
+            Ok(re) => re,
+            Err(_) => return result,
         };
 
         // Guarda só os últimos MAX_MATCHES (os mais novos: tela e fim do
@@ -216,74 +212,20 @@ impl SearchBar {
         let mut dropped = 0usize;
         for (line_idx, line) in lines.enumerate() {
             let line = line.as_str();
-            let search_line: String = if self.options.case_sensitive || self.options.regex {
-                line.to_string()
-            } else {
-                line.to_lowercase()
-            };
+            let search_line = self.normalize_line(line);
 
             if let Some(re) = &regex {
-                for mat in re.find_iter(&search_line) {
-                    let start_byte = mat.start();
-                    let end_byte = mat.end();
-
-                    let start_char = line[..start_byte].chars().count();
-                    let end_char = line[..end_byte].chars().count();
-
-                    found.push_back(SearchMatch::new(
-                        line_idx,
-                        start_char,
-                        end_char,
-                        mat.as_str().to_string(),
-                    ));
-                }
+                collect_regex_matches(re, line_idx, line, &search_line, &mut found);
             } else if self.options.whole_word {
-                let mut start = 0;
-                while let Some(pos) = search_line[start..].find(&search_pattern) {
-                    let abs_pos = start + pos;
-                    let is_word_boundary_before = abs_pos == 0
-                        || !search_line
-                            .chars()
-                            .nth(abs_pos - 1)
-                            .map(|c: char| c.is_alphanumeric())
-                            .unwrap_or(false);
-                    let is_word_boundary_after = abs_pos + search_pattern.len()
-                        >= search_line.len()
-                        || !search_line
-                            .chars()
-                            .nth(abs_pos + search_pattern.len())
-                            .map(|c: char| c.is_alphanumeric())
-                            .unwrap_or(false);
-
-                    if is_word_boundary_before && is_word_boundary_after {
-                        let start_char = line[..abs_pos].chars().count();
-                        let end_char = line[..abs_pos + search_pattern.len()].chars().count();
-
-                        found.push_back(SearchMatch::new(
-                            line_idx,
-                            start_char,
-                            end_char,
-                            search_pattern.clone(),
-                        ));
-                    }
-                    start = abs_pos + 1;
-                }
+                collect_whole_word_matches(
+                    line_idx,
+                    line,
+                    &search_line,
+                    &search_pattern,
+                    &mut found,
+                );
             } else {
-                let mut start = 0;
-                while let Some(pos) = search_line[start..].find(&search_pattern) {
-                    let abs_pos = start + pos;
-                    let start_char = line[..abs_pos].chars().count();
-                    let end_char = line[..abs_pos + search_pattern.len()].chars().count();
-
-                    found.push_back(SearchMatch::new(
-                        line_idx,
-                        start_char,
-                        end_char,
-                        search_pattern.clone(),
-                    ));
-
-                    start = abs_pos + 1;
-                }
+                collect_plain_matches(line_idx, line, &search_line, &search_pattern, &mut found);
             }
             while found.len() > MAX_MATCHES {
                 found.pop_front();
@@ -296,6 +238,23 @@ impl SearchBar {
         result.total_matches = total;
         result.current_match_index = 0;
         result
+    }
+
+    /// Compila a expressão só no modo regex; fora dele não há o que compilar.
+    fn compile_regex(&self, pattern: &str) -> Result<Option<regex::Regex>, regex::Error> {
+        if !self.options.regex {
+            return Ok(None);
+        }
+        regex::Regex::new(pattern).map(Some)
+    }
+
+    /// Linha como entra na busca: minúscula quando a busca ignora caixa.
+    fn normalize_line(&self, line: &str) -> String {
+        if self.options.case_sensitive || self.options.regex {
+            line.to_string()
+        } else {
+            line.to_lowercase()
+        }
     }
 
     pub fn get_current_match_position(&self) -> Option<(usize, usize, usize)> {
@@ -416,6 +375,89 @@ impl SearchBar {
         self.query.clear();
         self.result = None;
         self.state = SearchBarState::Hidden;
+    }
+}
+
+type FoundMatches = std::collections::VecDeque<SearchMatch>;
+
+fn collect_regex_matches(
+    re: &regex::Regex,
+    line_idx: usize,
+    line: &str,
+    search_line: &str,
+    found: &mut FoundMatches,
+) {
+    for mat in re.find_iter(search_line) {
+        let start_char = line[..mat.start()].chars().count();
+        let end_char = line[..mat.end()].chars().count();
+
+        found.push_back(SearchMatch::new(
+            line_idx,
+            start_char,
+            end_char,
+            mat.as_str().to_string(),
+        ));
+    }
+}
+
+/// Verdadeiro se o caractere na posição `idx` existe e é alfanumérico.
+fn is_word_char_at(text: &str, idx: usize) -> bool {
+    text.chars()
+        .nth(idx)
+        .map(|c: char| c.is_alphanumeric())
+        .unwrap_or(false)
+}
+
+fn collect_whole_word_matches(
+    line_idx: usize,
+    line: &str,
+    search_line: &str,
+    pattern: &str,
+    found: &mut FoundMatches,
+) {
+    let mut start = 0;
+    while let Some(pos) = search_line[start..].find(pattern) {
+        let abs_pos = start + pos;
+        let end_pos = abs_pos + pattern.len();
+        let boundary_before = abs_pos == 0 || !is_word_char_at(search_line, abs_pos - 1);
+        let boundary_after = end_pos >= search_line.len() || !is_word_char_at(search_line, end_pos);
+
+        if boundary_before && boundary_after {
+            let start_char = line[..abs_pos].chars().count();
+            let end_char = line[..end_pos].chars().count();
+
+            found.push_back(SearchMatch::new(
+                line_idx,
+                start_char,
+                end_char,
+                pattern.to_string(),
+            ));
+        }
+        start = abs_pos + 1;
+    }
+}
+
+fn collect_plain_matches(
+    line_idx: usize,
+    line: &str,
+    search_line: &str,
+    pattern: &str,
+    found: &mut FoundMatches,
+) {
+    let mut start = 0;
+    while let Some(pos) = search_line[start..].find(pattern) {
+        let abs_pos = start + pos;
+        let start_char = line[..abs_pos].chars().count();
+        let end_char = line[..abs_pos + pattern.len()].chars().count();
+
+        found.push_back(SearchMatch::new(
+            line_idx,
+            start_char,
+            end_char,
+            pattern.to_string(),
+        ));
+
+        start = abs_pos + 1;
     }
 }
 

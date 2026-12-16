@@ -15,39 +15,49 @@ use std::time::{Duration, Instant};
 
 const SAMPLES: usize = 400;
 
-/// Escreve um caractere por vez e espera o eco (o `cat` em modo canônico
-/// não ecoa nada: quem ecoa é o próprio terminal, como num shell).
-pub fn measure(pty: &Pty) -> Vec<Duration> {
-    // Descarta o que já saiu (prompt, tela do anexo).
+/// Descarta o que já saiu (prompt, tela do anexo).
+fn drain_startup_output(pty: &Pty) {
     let settle = Instant::now() + Duration::from_millis(300);
     while Instant::now() < settle {
         while pty.try_read().is_some() {}
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// Byte a escrever na amostra `i` e o byte que deve voltar no eco. Linha nova
+/// de tempos em tempos: o buffer canônico tem limite.
+fn probe_bytes(i: usize) -> (u8, u8) {
+    let c = b'a' + (i % 26) as u8;
+    if i % 40 == 39 {
+        (b'\r', b'\n')
+    } else {
+        (c, c)
+    }
+}
+
+/// Espera o eco de `want` (até 2 s) a partir de `started`.
+fn wait_for_echo(pty: &Pty, want: u8, started: Instant, i: usize) {
+    let deadline = started + Duration::from_secs(2);
+    loop {
+        match pty.try_read() {
+            Some(chunk) if chunk.contains(&want) => break,
+            Some(_) => {}
+            None if Instant::now() > deadline => panic!("no echo for byte {i}"),
+            None => std::hint::spin_loop(),
+        }
+    }
+}
+
+/// Escreve um caractere por vez e espera o eco (o `cat` em modo canônico
+/// não ecoa nada: quem ecoa é o próprio terminal, como num shell).
+pub fn measure(pty: &Pty) -> Vec<Duration> {
+    drain_startup_output(pty);
     let mut samples = Vec::with_capacity(SAMPLES);
     for i in 0..SAMPLES {
-        let c = b'a' + (i % 26) as u8;
-        // Linha nova de tempos em tempos: o buffer canônico tem limite.
-        let data: &[u8] = if i % 40 == 39 {
-            b"\r"
-        } else {
-            std::slice::from_ref(&c)
-        };
-        let want = if i % 40 == 39 { b'\n' } else { c };
+        let (byte, want) = probe_bytes(i);
         let started = Instant::now();
-        pty.write(data).unwrap();
-        let deadline = started + Duration::from_secs(2);
-        loop {
-            if let Some(chunk) = pty.try_read() {
-                if chunk.contains(&want) {
-                    break;
-                }
-            } else if Instant::now() > deadline {
-                panic!("no echo for byte {i}");
-            } else {
-                std::hint::spin_loop();
-            }
-        }
+        pty.write(&[byte]).unwrap();
+        wait_for_echo(pty, want, started, i);
         samples.push(started.elapsed());
     }
     samples

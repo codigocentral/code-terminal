@@ -30,15 +30,8 @@ install -m 755 target/release/code-terminal "$stage_dir/bin/code-terminal"
 install -m 755 target/release/code-terminal-cli "$stage_dir/bin/code-terminal-cli"
 install -m 755 target/release/code-terminal-browser "$stage_dir/bin/code-terminal-browser"
 
-cat > "$stage_dir/share/applications/code-terminal.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=Code Terminal
-Comment=Modern terminal emulator
-Exec=code-terminal
-Terminal=false
-Categories=System;TerminalEmulator;
-EOF
+# StartupWMClass bate com o app_id/WM_CLASS da janela (src/platform/mod.rs).
+install -m 644 packaging/linux/code-terminal.desktop "$stage_dir/share/applications/code-terminal.desktop"
 
 # Modo servidor (opcional): `systemctl --user enable --now code-terminal-server`.
 install -m 644 packaging/linux/code-terminal-server.service "$stage_dir/share/systemd/user/code-terminal-server.service"

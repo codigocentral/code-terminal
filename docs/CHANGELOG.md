@@ -9,6 +9,23 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-16
+
+### Added
+- Protocolo de teclado do kitty (CSI u), com as flags 1, 2, 4, 8 e 16: Shift+Enter,
+  Ctrl+Enter, Ctrl+Tab e outras combinações chegam distintas a programas que pedem
+  o protocolo (Claude Code, Neovim, Helix, fish), com eventos de repetir e soltar,
+  teclas alternativas, todas as teclas como escape e o texto associado. Sem o
+  programa pedir, nada muda.
+- Linux: `code-terminal --dir <pasta>` abre a primeira aba na pasta e `-e <comando...>`
+  roda o comando no lugar do shell, no padrão do `xdg-terminal-exec`, também pelo
+  modo servidor.
+
+### Fixed
+- Linux: a janela grava o app_id (Wayland) e o WM_CLASS (X11) `code-terminal`, e o
+  `.desktop` declara `StartupWMClass`; regras de janela e atalhos por classe passam
+  a encontrá-la.
+
 ### Added
 - A conexão rápida SSH tem seletor do arquivo da chave privada e senha opcional
   mascarada. A senha é usada na conexão atual e não entra no histórico.

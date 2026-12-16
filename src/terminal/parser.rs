@@ -548,6 +548,19 @@ impl Perform for Parser<'_> {
             [] => self.csi_plain(&params, action),
             [b'?'] => self.csi_private(&params, action),
             [b'>'] => self.csi_secondary(&params, action),
+            [b'<'] if action == 'u' => {
+                // Protocolo de teclado do kitty: desempilha n (padrão 1).
+                let alt = self.grid.modes().alternate_buffer;
+                let count = params.first().copied().unwrap_or(1);
+                self.grid.modes_mut().kitty_keyboard.pop(alt, count);
+            }
+            [b'='] if action == 'u' => {
+                // Protocolo de teclado do kitty: muda o topo (modo 1/2/3).
+                let alt = self.grid.modes().alternate_buffer;
+                let flags = kitty_flags_param(params.first().copied());
+                let mode = params.get(1).copied().unwrap_or(1);
+                self.grid.modes_mut().kitty_keyboard.set(alt, flags, mode);
+            }
             [b' '] if action == 'q' => {
                 // DECSCUSR - forma do cursor (nvim: barra no modo de inserção)
                 let param = params.first().copied().unwrap_or(0);
@@ -601,6 +614,11 @@ impl Perform for Parser<'_> {
             }
         }
     }
+}
+
+/// Flags do protocolo de teclado do kitty num parâmetro CSI (ausente = 0).
+fn kitty_flags_param(param: Option<usize>) -> u8 {
+    u8::try_from(param.unwrap_or(0)).unwrap_or(u8::MAX)
 }
 
 // Implementação dos handlers CSI
@@ -677,6 +695,13 @@ impl Parser<'_> {
             // Apagamento seletivo: tratamos como o normal.
             'J' => self.handle_ed(params),
             'K' => self.handle_el(params),
+            'u' => {
+                // Consulta do protocolo de teclado do kitty: responde as flags
+                // em vigor. Quem recebe a resposta sabe que o protocolo existe.
+                let flags = self.grid.modes().kitty_keyboard_flags();
+                self.pending_response
+                    .extend_from_slice(format!("\x1b[?{flags}u").as_bytes());
+            }
             'n' if params.first() == Some(&6) => {
                 // DECXCPR - posição do cursor
                 let (row, col) = self.grid.cursor_position();
@@ -684,8 +709,6 @@ impl Parser<'_> {
                     .extend_from_slice(format!("\x1b[?{};{}R", row + 1, col + 1).as_bytes());
             }
             _ => {
-                // Ex.: CSI ? u (consulta do protocolo de teclado do kitty): sem
-                // resposta, o programa usa o modo tradicional.
                 tracing::trace!(
                     "Unhandled private CSI: action={}, params={:?}",
                     action,
@@ -701,6 +724,12 @@ impl Parser<'_> {
             'c' => {
                 // DA2: tipo 0, versão 10, sem ROM.
                 self.pending_response.extend_from_slice(b"\x1b[>0;10;1c");
+            }
+            'u' => {
+                // Protocolo de teclado do kitty: empilha as flags pedidas.
+                let alt = self.grid.modes().alternate_buffer;
+                let flags = kitty_flags_param(params.first().copied());
+                self.grid.modes_mut().kitty_keyboard.push(alt, flags);
             }
             'q' => {
                 // XTVERSION
@@ -1945,6 +1974,44 @@ mod tests {
         let mut parser = Parser::new(grid);
         parser.process(data);
         parser.take_response()
+    }
+
+    /// Protocolo de teclado do kitty: consulta, empilhar, desempilhar, mudar
+    /// o topo e pilha separada na tela alternativa.
+    #[test]
+    fn test_kitty_keyboard_protocol_sequences() {
+        let mut grid = Grid::new(10, 2);
+        assert_eq!(respond(&mut grid, b"\x1b[?u"), b"\x1b[?0u");
+        // Pede flags além das cinco do protocolo: só 1, 2, 4, 8 e 16 valem.
+        feed(&mut grid, b"\x1b[>63u");
+        assert_eq!(respond(&mut grid, b"\x1b[?u"), b"\x1b[?31u");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 31);
+        feed(&mut grid, b"\x1b[<u\x1b[>1u");
+        assert_eq!(respond(&mut grid, b"\x1b[?u"), b"\x1b[?1u");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 1);
+        // A tela alternativa começa sem flags e tem pilha própria.
+        feed(&mut grid, b"\x1b[?1049h");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 0);
+        feed(&mut grid, b"\x1b[>1u");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 1);
+        feed(&mut grid, b"\x1b[<u");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 0);
+        feed(&mut grid, b"\x1b[?1049l");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 1);
+        // CSI = flags ; modo u: 3 desliga, 1 troca.
+        feed(&mut grid, b"\x1b[=1;3u");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 0);
+        feed(&mut grid, b"\x1b[=1u");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 1);
+        // Pop maior que a pilha volta ao teclado tradicional.
+        feed(&mut grid, b"\x1b[<5u");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 0);
+        // CSI u sem prefixo continua sendo restaurar o cursor (SCORC).
+        feed(&mut grid, b"\x1b[2;3H\x1b[s\x1b[1;1H\x1b[u");
+        assert_eq!(grid.cursor_position(), (1, 2));
+        // RIS zera as pilhas.
+        feed(&mut grid, b"\x1b[>1u\x1bc");
+        assert_eq!(grid.modes().kitty_keyboard_flags(), 0);
     }
 
     /// Regressão: readline apaga no meio da linha com DCH e insere com ICH.

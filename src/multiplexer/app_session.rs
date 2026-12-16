@@ -479,26 +479,29 @@ impl AppSession {
         let session = Arc::clone(session);
         let spawned = std::thread::Builder::new()
             .name("mux-app-resume".into())
-            .spawn(move || {
-                let started = Instant::now();
-                loop {
-                    std::thread::sleep(Duration::from_millis(50));
-                    let mut guard = session.lock();
-                    if guard.ended || guard.pending_prefill.is_none() {
-                        return;
-                    }
-                    let quiet = guard.saw_output
-                        && guard.last_activity.elapsed() >= Duration::from_millis(250);
-                    if quiet || started.elapsed() >= Duration::from_secs(10) {
-                        if let Some(prefill) = guard.pending_prefill.take() {
-                            let _ = guard.master.write_all(prefill.as_bytes());
-                        }
-                        return;
-                    }
-                }
-            });
+            .spawn(move || Self::wait_and_prefill(&session));
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "Failed to schedule the resume command");
+        }
+    }
+
+    /// Espera o shell novo ficar quieto (ou 10 s) e digita o comando de retomada.
+    fn wait_and_prefill(session: &SharedAppSession) {
+        let started = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(50));
+            let mut guard = session.lock();
+            if guard.ended || guard.pending_prefill.is_none() {
+                return;
+            }
+            let quiet =
+                guard.saw_output && guard.last_activity.elapsed() >= Duration::from_millis(250);
+            if quiet || started.elapsed() >= Duration::from_secs(10) {
+                if let Some(prefill) = guard.pending_prefill.take() {
+                    let _ = guard.master.write_all(prefill.as_bytes());
+                }
+                return;
+            }
         }
     }
 

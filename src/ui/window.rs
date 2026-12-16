@@ -141,6 +141,7 @@ pub enum WindowEventMsg {
     /// ou o erro) vai pelo `reply` depois que a janela desenha.
     ServerOpen {
         cwd: Option<std::path::PathBuf>,
+        command: Option<Vec<String>>,
         close_after_first_frame: bool,
         reply: std::sync::mpsc::Sender<Result<u64, String>>,
     },
@@ -158,6 +159,8 @@ pub struct WindowCreateInfo {
     pub config: WindowConfig,
     /// Diretório onde o shell da primeira tab começa (`None`: o do processo).
     pub cwd: Option<std::path::PathBuf>,
+    /// Programa a rodar na primeira tab no lugar do shell (`-e`).
+    pub command: Option<Vec<String>>,
 }
 
 impl Default for WindowCreateInfo {
@@ -168,6 +171,7 @@ impl Default for WindowCreateInfo {
             position: None,
             config: WindowConfig::default(),
             cwd: None,
+            command: None,
         }
     }
 }
@@ -319,7 +323,19 @@ impl Window {
         rows: u16,
         cwd: Option<&std::path::Path>,
     ) -> Result<()> {
-        self.app_state = Some(AppState::new_in(cols, rows, cwd)?);
+        self.initialize_app_state_with(cols, rows, cwd, None)
+    }
+
+    /// Como [`Window::initialize_app_state_in`], com a primeira tab rodando
+    /// `command` (`-e`) no lugar do shell.
+    pub fn initialize_app_state_with(
+        &mut self,
+        cols: u16,
+        rows: u16,
+        cwd: Option<&std::path::Path>,
+        command: Option<&[String]>,
+    ) -> Result<()> {
+        self.app_state = Some(AppState::new_launch(cols, rows, cwd, command)?);
         Ok(())
     }
 
@@ -465,87 +481,111 @@ impl Window {
     pub fn handle_mouse_click(&mut self, x: f64, y: f64) -> bool {
         let window_height = self.winit_window.inner_size().height as f32;
         if let Some(app) = self.app_state.as_mut() {
-            let (fx, fy) = (x as f32, y as f32);
-            if app.is_sidebar_visible() {
-                if let Some(button) = footer_button_at(app.sidebar_width(), window_height, fx, fy) {
-                    app.footer_action(button);
-                    return true;
-                }
-                if footer_rect(app.sidebar_width(), window_height).contains(fx, fy) {
-                    return true;
-                }
-            }
-            if let Some(row) = sidebar_row_at(app, fx, fy) {
-                match card_button_at(row.y, app.sidebar_width(), fx, fy) {
-                    Some(CardButton::Close) => {
-                        app.close_tab_from_mouse(row.tab);
-                        return true;
-                    }
-                    Some(CardButton::More) => {
-                        app.open_tab_menu(row.tab, fx, fy);
-                        return true;
-                    }
-                    None => {}
-                }
-                if row.toggle_contains(fx, fy) {
-                    app.toggle_tab_group(row.tab);
-                } else if app.sidebar_press(row.tab, fx, fy) {
-                    // Duplo clique no cartão: renomeia a tab.
-                    app.start_tab_rename(row.tab);
-                }
-                return true;
-            }
-            if app.is_sidebar_visible() && (x as f32) < app.sidebar_width() {
+            if sidebar_click(app, window_height, x as f32, y as f32) {
                 return true;
             }
         }
         let y = y as f32;
         if y > TAB_BAR_HEIGHT as f32 {
-            // × do painel (tab dividida, mouse em cima do painel).
-            let layout = self.grid_layout();
-            if let (Some(app), Some(layout)) = (self.app_state.as_mut(), layout) {
-                if let Hover::Pane { pane, close: true } =
-                    hover_at(app, &layout, window_height, x as f32, y)
-                {
-                    app.request_close_pane(pane);
-                    return true;
-                }
-                // Clique na barra de título dá foco ao painel.
-                if let Some(pane) = pane_title_at(app, &layout, x as f32, y) {
-                    app.focus_pane(pane);
-                    return true;
-                }
-            }
+            return self.pane_click(window_height, x as f32, y);
+        }
+        self.tab_bar_click(x as f32)
+    }
+
+    /// Clique na área dos painéis: × do painel ou barra de título (tab
+    /// dividida). Nada mais aqui é da UI.
+    fn pane_click(&mut self, window_height: f32, x: f32, y: f32) -> bool {
+        // × do painel (tab dividida, mouse em cima do painel).
+        let layout = self.grid_layout();
+        let (Some(app), Some(layout)) = (self.app_state.as_mut(), layout) else {
             return false;
+        };
+        if let Hover::Pane { pane, close: true } = hover_at(app, &layout, window_height, x, y) {
+            app.request_close_pane(pane);
+            return true;
         }
-
-        if let Some(ref mut app) = self.app_state {
-            let width = self.winit_window.inner_size().width as f32;
-            let button_width = TAB_BAR_BUTTON_WIDTH as f32;
-
-            // Botão de menu no canto direito.
-            let menu_x = width - button_width;
-            if x as f32 >= menu_x {
-                app.toggle_command_palette();
-                return true;
-            }
-
-            // Botão de nova tab ao lado do menu.
-            let new_tab_x = width - button_width * 2.0;
-            if x as f32 >= new_tab_x {
-                let _ = app.create_new_tab();
-                return true;
-            }
-
-            // Clique em uma tab existente.
-            let tab_index = (x as f32 / TAB_WIDTH as f32) as usize;
-            if !app.is_sidebar_visible() && tab_index < app.tab_count() {
-                app.go_to_tab(tab_index);
-                return true;
-            }
+        // Clique na barra de título dá foco ao painel.
+        if let Some(pane) = pane_title_at(app, &layout, x, y) {
+            app.focus_pane(pane);
+            return true;
         }
-
         false
+    }
+
+    /// Clique na barra de tabs: menu, nova tab ou uma tab existente.
+    fn tab_bar_click(&mut self, x: f32) -> bool {
+        let Some(app) = self.app_state.as_mut() else {
+            return false;
+        };
+        let width = self.winit_window.inner_size().width as f32;
+        let button_width = TAB_BAR_BUTTON_WIDTH as f32;
+
+        // Botão de menu no canto direito.
+        let menu_x = width - button_width;
+        if x >= menu_x {
+            app.toggle_command_palette();
+            return true;
+        }
+
+        // Botão de nova tab ao lado do menu.
+        let new_tab_x = width - button_width * 2.0;
+        if x >= new_tab_x {
+            let _ = app.create_new_tab();
+            return true;
+        }
+
+        // Clique em uma tab existente.
+        let tab_index = (x / TAB_WIDTH as f32) as usize;
+        if !app.is_sidebar_visible() && tab_index < app.tab_count() {
+            app.go_to_tab(tab_index);
+            return true;
+        }
+        false
+    }
+}
+
+/// Clique na sidebar (rodapé, cartões ou o fundo dela). Retorna true se o
+/// clique foi consumido.
+fn sidebar_click(app: &mut AppState, window_height: f32, x: f32, y: f32) -> bool {
+    if app.is_sidebar_visible() && sidebar_footer_click(app, window_height, x, y) {
+        return true;
+    }
+    if let Some(row) = sidebar_row_at(app, x, y) {
+        sidebar_card_click(app, row, x, y);
+        return true;
+    }
+    app.is_sidebar_visible() && x < app.sidebar_width()
+}
+
+/// Clique no rodapé da sidebar: um botão dispara a ação; o resto do
+/// rodapé só consome o clique.
+fn sidebar_footer_click(app: &mut AppState, window_height: f32, x: f32, y: f32) -> bool {
+    if let Some(button) = footer_button_at(app.sidebar_width(), window_height, x, y) {
+        app.footer_action(button);
+        return true;
+    }
+    footer_rect(app.sidebar_width(), window_height).contains(x, y)
+}
+
+/// Clique num cartão da sidebar: × fecha, ⋯ abre o menu, a seta recolhe o
+/// grupo e o duplo clique renomeia a tab.
+fn sidebar_card_click(app: &mut AppState, row: SidebarRow, x: f32, y: f32) {
+    match card_button_at(row.y, app.sidebar_width(), x, y) {
+        Some(CardButton::Close) => {
+            app.close_tab_from_mouse(row.tab);
+            return;
+        }
+        Some(CardButton::More) => {
+            app.open_tab_menu(row.tab, x, y);
+            return;
+        }
+        None => {}
+    }
+    if row.toggle_contains(x, y) {
+        app.toggle_tab_group(row.tab);
+    } else if app.sidebar_press(row.tab, x, y) {
+        // Duplo clique no cartão: renomeia a tab.
+        app.start_tab_rename(row.tab);
     }
 }
 
@@ -698,58 +738,15 @@ pub fn compose_frame_with_hits(
     gpu.end_grids();
     let chrome_text_end = gpu.text_overlay_count();
 
-    if app.is_search_visible() {
-        render_search_bar(app, width, height, &colors, gpu, &mut over);
-    }
-    if let Some(ui) = app.quick_connect_ui().filter(|ui| ui.is_visible()) {
-        let (panel, list) = render_quick_connect(ui, width, height, &colors, gpu, &mut over);
-        hits.push(OverlayKind::QuickConnect, panel, list);
-    }
-    if app.is_command_palette_visible() {
-        let (panel, list) = render_command_palette(
-            app.command_palette(),
-            width,
-            height,
-            &colors,
-            gpu,
-            &mut over,
-        );
-        hits.push(OverlayKind::CommandPalette, panel, list);
-    }
-    if let Some(screen) = app.settings_screen() {
-        let (panel, list) = render_settings_screen(screen, width, height, &colors, gpu, &mut over);
-        hits.push(OverlayKind::Settings, panel, Some(list));
-    }
-    if app.is_notifications_panel_visible() {
-        let panel = render_notifications_panel(app, width, height, &colors, gpu, &mut over);
-        hits.push(OverlayKind::Notifications, panel, None);
-    }
-    if app.is_inspector_visible() {
-        render_inspector(app, width, height, &colors, gpu, &mut over);
-    }
-    if let Some(view) = app.assistant_view() {
-        let panel = render_assistant(view, width, height, &colors, gpu, &mut over);
-        hits.push(OverlayKind::Assistant, panel, None);
-    }
-    if app.has_pending_close_tab() {
-        let panel = render_close_confirmation(app, width, height, &colors, gpu, &mut over);
-        hits.push(OverlayKind::CloseConfirmation, panel, None);
-    }
-    if app.is_onboarding_visible() {
-        let panel = render_onboarding(
-            &app.config.keybindings,
-            width,
-            height,
-            &colors,
-            gpu,
-            &mut over,
-        );
-        hits.push(OverlayKind::Onboarding, panel, None);
-    }
-    if let Some(menu) = app.tab_menu() {
-        let (panel, list) = render_tab_menu(menu, width, height, &colors, gpu, &mut over);
-        hits.push(OverlayKind::TabMenu, panel, Some(list));
-    }
+    let mut target = OverlayTarget {
+        width,
+        height,
+        colors: &colors,
+        gpu: &mut *gpu,
+        over: &mut over,
+        hits: &mut hits,
+    };
+    render_overlays(app, &mut target);
     let panels: Vec<_> = hits
         .iter()
         .map(|hit| {
@@ -769,6 +766,69 @@ pub fn compose_frame_with_hits(
         render_toast(toast, width, height - lift, &colors, gpu, &mut over);
     }
     (under, over, hits)
+}
+
+/// Onde os painéis modais são desenhados e registrados para o mouse.
+struct OverlayTarget<'a> {
+    width: f32,
+    height: f32,
+    colors: &'a RenderColors,
+    gpu: &'a mut GpuState,
+    over: &'a mut QuadBatch,
+    hits: &'a mut OverlayHits,
+}
+
+/// Painéis abertos por cima do terminal (busca, SSH, paleta,
+/// configurações, avisos, inspetor, IA, confirmação, boas-vindas e menu da
+/// tab), na ordem em que se empilham.
+fn render_overlays(app: &AppState, t: &mut OverlayTarget) {
+    let (width, height, colors) = (t.width, t.height, t.colors);
+    if app.is_search_visible() {
+        render_search_bar(app, width, height, colors, t.gpu, t.over);
+    }
+    if let Some(ui) = app.quick_connect_ui().filter(|ui| ui.is_visible()) {
+        let (panel, list) = render_quick_connect(ui, width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::QuickConnect, panel, list);
+    }
+    if app.is_command_palette_visible() {
+        let (panel, list) =
+            render_command_palette(app.command_palette(), width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::CommandPalette, panel, list);
+    }
+    if let Some(screen) = app.settings_screen() {
+        let (panel, list) = render_settings_screen(screen, width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::Settings, panel, Some(list));
+    }
+    if app.is_notifications_panel_visible() {
+        let panel = render_notifications_panel(app, width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::Notifications, panel, None);
+    }
+    if app.is_inspector_visible() {
+        render_inspector(app, width, height, colors, t.gpu, t.over);
+    }
+    if let Some(view) = app.assistant_view() {
+        let panel = render_assistant(view, width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::Assistant, panel, None);
+    }
+    if app.has_pending_close_tab() {
+        let panel = render_close_confirmation(app, width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::CloseConfirmation, panel, None);
+    }
+    if app.is_onboarding_visible() {
+        let panel = render_onboarding(
+            &app.config.keybindings,
+            width,
+            height,
+            colors,
+            t.gpu,
+            t.over,
+        );
+        t.hits.push(OverlayKind::Onboarding, panel, None);
+    }
+    if let Some(menu) = app.tab_menu() {
+        let (panel, list) = render_tab_menu(menu, width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::TabMenu, panel, Some(list));
+    }
 }
 
 /// Desenha a barra de tabs e os botões (+ e menu).
@@ -1175,26 +1235,99 @@ fn render_sidebar(
         1.0,
     );
 
-    let dim = blend_color(&colors.background, &colors.foreground, 0.6);
-    let active = app.active_tab_index();
-    let tabs = app.tab_manager.tabs();
-    let infos = app.sidebar_info();
-    let rows = sidebar_rows(app);
-    let footer = footer_rect(width, window_height);
-    let text = |gpu: &mut GpuState, x: f32, y: f32, s: String, color: glyphon::Color, size: f32| {
-        let span = Rect::new(x, y, s.chars().count() as f32 * size * 0.6, size * 1.4);
-        if !rects_overlap(footer, span) {
-            gpu.add_text_overlay(x, y, s, color, size);
-        }
+    let ctx = SidebarCtx {
+        app,
+        colors,
+        tabs: app.tab_manager.tabs(),
+        infos: app.sidebar_info(),
+        width,
+        active: app.active_tab_index(),
+        dim: blend_color(&colors.background, &colors.foreground, 0.6),
+        footer: footer_rect(width, window_height),
     };
+    let rows = sidebar_rows(app);
     for row in &rows {
-        let (i, y) = (row.tab, row.y);
-        if y > window_height {
+        if row.y > window_height {
             break;
         }
-        let Some(info) = infos.get(i) else {
+        let Some(info) = ctx.infos.get(row.tab) else {
             continue;
         };
+        render_sidebar_card(&ctx, *row, info, gpu, under);
+    }
+    render_sidebar_drag(app, &rows, width, colors, under);
+    render_plugin_statuses(
+        app,
+        width,
+        window_height - FOOTER_HEIGHT,
+        colors,
+        gpu,
+        under,
+    );
+    render_sidebar_footer(app, width, window_height, colors, gpu, under);
+}
+
+/// O que todos os cartões da sidebar usam ao serem desenhados.
+struct SidebarCtx<'a> {
+    app: &'a AppState,
+    colors: &'a RenderColors,
+    tabs: &'a [crate::ui::tabs::Tab],
+    infos: &'a [crate::ui::sidebar_info::TabSidebarInfo],
+    width: f32,
+    active: usize,
+    dim: glyphon::Color,
+    /// Rodapé da sidebar: texto que cairia nele não é desenhado.
+    footer: Rect,
+}
+
+impl SidebarCtx<'_> {
+    /// Texto do cartão, desde que não invada o rodapé.
+    fn text(
+        &self,
+        gpu: &mut GpuState,
+        x: f32,
+        y: f32,
+        s: String,
+        color: glyphon::Color,
+        size: f32,
+    ) {
+        let span = Rect::new(x, y, s.chars().count() as f32 * size * 0.6, size * 1.4);
+        if !rects_overlap(self.footer, span) {
+            gpu.add_text_overlay(x, y, s, color, size);
+        }
+    }
+
+    /// Id da tab do índice `i`, se existir.
+    fn tab_id(&self, i: usize) -> Option<crate::ui::tabs::TabId> {
+        self.tabs.get(i).map(|t| t.id)
+    }
+}
+
+/// O que se calcula de um cartão antes de desenhá-lo.
+struct SidebarCard<'a> {
+    row: SidebarRow,
+    info: &'a crate::ui::sidebar_info::TabSidebarInfo,
+    /// Avisos não lidos (com os das tabs escondidas num grupo recolhido).
+    unread: usize,
+    glow: Option<glyphon::Color>,
+    /// Cor escolhida pela pessoa (as de dentro herdam a do grupo).
+    tab_color: Option<glyphon::Color>,
+    accent: glyphon::Color,
+    motion: crate::ui::tab_animation::Motion,
+    notice_age: Option<std::time::Duration>,
+    /// Mouse em cima do cartão: o botão (× ou ⋯) sob ele, se houver.
+    hovered_button: Option<Option<CardButton>>,
+    /// Espaço reservado para × e ⋯ quando o mouse está em cima.
+    buttons_room: f32,
+}
+
+impl<'a> SidebarCard<'a> {
+    fn new(
+        ctx: &SidebarCtx,
+        row: SidebarRow,
+        info: &'a crate::ui::sidebar_info::TabSidebarInfo,
+    ) -> Self {
+        let (app, tabs, infos, i) = (ctx.app, ctx.tabs, ctx.infos, row.tab);
         // Grupo recolhido: o cartão de cima mostra os avisos das de dentro.
         let hidden: Vec<usize> = if row.collapsed {
             (0..tabs.len())
@@ -1214,264 +1347,368 @@ fn render_sidebar(
             .find(|&j| infos.get(j).is_some_and(|child| child.unread > 0));
         let glow = glow_tab
             .and_then(|j| tabs.get(j))
-            .and_then(|tab| tab_glow(app, tab.id, colors));
-        // Cor escolhida pela pessoa (as de dentro herdam a do grupo).
+            .and_then(|tab| tab_glow(app, tab.id, ctx.colors));
         let tab_color = crate::ui::tab_colors::effective_tab_color(&app.tab_manager, i)
             .map(|[r, g, b]| glyphon::Color::rgb(r, g, b));
-        let accent = tab_color.unwrap_or(colors.ansi[4]);
-        if let Some(color) = tab_color {
-            // Cartão levemente tingido e faixa na cor.
-            under.add_color(
-                0.0,
-                y,
-                width - 1.0,
-                SIDEBAR_ENTRY_HEIGHT,
-                blend_color(&colors.background, &color, 0.10),
-                1.0,
-            );
-            under.add_color(0.0, y, 3.0, SIDEBAR_ENTRY_HEIGHT, color, 1.0);
-        }
-        if i == active {
-            under.add_color(
-                0.0,
-                y,
-                width - 1.0,
-                SIDEBAR_ENTRY_HEIGHT,
-                blend_color(&colors.background, &accent, 0.16),
-                1.0,
-            );
-            under.add_color(0.0, y, 3.0, SIDEBAR_ENTRY_HEIGHT, accent, 1.0);
-        } else if row.children > 0 && tab_color.is_none() {
-            // Cartão de cima de um grupo: fundo um pouco diferente.
-            under.add_color(
-                0.0,
-                y,
-                width - 1.0,
-                SIDEBAR_ENTRY_HEIGHT,
-                blend_color(&colors.background, &colors.foreground, 0.08),
-                1.0,
-            );
-        }
-        // Aviso: faixa na cor (animada conforme o estilo escolhido, #26).
+        let accent = tab_color.unwrap_or(ctx.colors.ansi[4]);
         let motion = app.motion();
         let notice_age = glow_tab
             .and_then(|j| tabs.get(j))
             .and_then(|tab| app.notifications().tab_unread_age(tab.id));
-        if let (Some(glow), Some(age)) = (glow, notice_age) {
-            use crate::ui::tab_animation::TabAnimation;
-            match motion.style {
-                TabAnimation::Wave => {
-                    // A cor desce pela faixa em pedaços adiantados.
-                    const SEGMENTS: usize = 6;
-                    let step = SIDEBAR_ENTRY_HEIGHT / SEGMENTS as f32;
-                    for k in 0..SEGMENTS {
-                        let color = crate::ui::glow::notice_color(
-                            &glow_accents(colors),
-                            age,
-                            motion,
-                            1.0 - k as f32 / SEGMENTS as f32,
-                        );
-                        under.add_color(0.0, y + k as f32 * step, 4.0, step + 0.5, color, 1.0);
-                    }
-                }
-                TabAnimation::Dot => {}
-                _ => under.add_color(0.0, y, 4.0, SIDEBAR_ENTRY_HEIGHT, glow, 1.0),
-            }
-        }
-        let x0 = row.text_x();
-        // Árvore do grupo: ├─ / └─ ligando a de cima a cada uma de dentro.
-        let tree_color = blend_color(&colors.background, &accent, 0.75);
-        for line in crate::ui::sidebar_rows::tree_lines(row) {
-            under.add_color(line.x, line.y, line.width, line.height, tree_color, 1.0);
-        }
-        if let Some(dot) = crate::ui::sidebar_rows::tree_dot(row) {
-            // Ponto de status: cor do aviso, ou a da árvore.
-            let dot_color = if info.unread > 0 {
-                glow.unwrap_or(colors.ansi[3])
-            } else if i == active {
-                accent
-            } else {
-                tree_color
-            };
-            under.add_color(dot.x, dot.y, dot.width, dot.height, dot_color, 1.0);
-        }
-        under.add_color(
-            x0 - 6.0,
-            y + SIDEBAR_ENTRY_HEIGHT - 1.0,
-            width - x0 - 2.0,
-            1.0,
-            blend_color(&colors.background, &colors.foreground, 0.1),
-            1.0,
-        );
-        if row.children > 0 {
-            let arrow = if row.collapsed {
-                "\u{25b6}"
-            } else {
-                "\u{25bc}"
-            };
-            text(
-                gpu,
-                5.0,
-                y + 9.0,
-                arrow.to_string(),
-                colors.foreground,
-                12.0,
-            );
-        }
-
-        // Mouse em cima do cartão: aparecem × e ⋯ no canto (o título encolhe).
-        let hovered_button = match app.hover() {
-            Hover::Card { tab, button }
-                if tabs.get(i).map(|t| t.id) == Some(tab)
-                    && app.sidebar_drag().is_none()
-                    && app.tab_rename().map(|r| r.tab) != Some(tab) =>
-            {
-                Some(button)
-            }
-            _ => None,
-        };
+        let hovered_button = card_hovered_button(ctx, i);
         let buttons_room = if hovered_button.is_some() {
             CARD_BUTTONS_WIDTH
         } else {
             0.0
         };
-        let max_chars = ((width - x0 - 14.0) / (12.0 * 0.6)).max(4.0) as usize;
-        let title_chars_max = ((width - x0 - 14.0 - buttons_room) / (12.0 * 0.6)).max(4.0) as usize;
-        let title_color = if i == active { colors.foreground } else { dim };
-        // Alfinete da tab persistente, à direita do título (antes do badge).
-        let pin_space = if info.persistent {
-            // Com o mouse em cima, × e ⋯ ocupam o canto: o alfinete vai para a esquerda.
-            let px = width - if unread > 0 { 52.0 } else { 26.0 } - buttons_room;
-            draw_pin(under, px, y + 9.0, colors.ansi[4]);
-            3
-        } else {
-            0
-        };
-        let max_chars = max_chars.saturating_sub(pin_space);
-        let title_chars_max = title_chars_max.saturating_sub(pin_space);
-        match app
-            .tab_rename()
-            .filter(|r| tabs.get(i).map(|t| t.id) == Some(r.tab))
-        {
-            Some(rename) => render_rename_field(rename, x0, y, width, colors, gpu, under),
-            None => {
-                let title = truncate_title(
-                    &display_title(app, &info.title),
-                    title_chars_max.saturating_sub(4),
-                );
-                let title_chars = title.chars().count();
-                if row.children > 0 {
-                    // Cartão de cima em negrito (o texto desenhado duas vezes,
-                    // meio pixel ao lado) e a contagem num selo.
-                    text(
-                        gpu,
-                        x0 + 0.6,
-                        y + 8.0,
-                        title.clone(),
-                        colors.foreground,
-                        13.0,
-                    );
-                    text(gpu, x0, y + 8.0, title, colors.foreground, 13.0);
-                    let count = format!("{}", row.children);
-                    let badge_x = x0 + title_chars as f32 * 13.0 * 0.6 + 8.0;
-                    let badge_w = mono_text_width(&count, 11.0) + 10.0;
-                    under.add_color(
-                        badge_x,
-                        y + 8.0,
-                        badge_w,
-                        17.0,
-                        blend_color(&colors.background, &colors.ansi[4], 0.45),
-                        1.0,
-                    );
-                    text(gpu, badge_x + 5.0, y + 9.0, count, colors.foreground, 11.0);
-                } else {
-                    text(gpu, x0, y + 8.0, title, title_color, 13.0);
-                }
-            }
-        }
-        // Memória da tab, discreta, à direita da linha do diretório.
-        let memory = info.memory_kb.map(crate::ui::sidebar_info::format_memory);
-        let memory_chars = memory.as_ref().map_or(0, |m| m.chars().count() + 2);
-        if let Some(memory) = &memory {
-            let x = width - 14.0 - memory.chars().count() as f32 * 12.0 * 0.6;
-            text(gpu, x, y + 29.0, memory.clone(), dim, 12.0);
-        }
-        if let Some(cwd) = &info.cwd {
-            text(
-                gpu,
-                x0,
-                y + 29.0,
-                truncate_title(cwd, max_chars.saturating_sub(memory_chars)),
-                dim,
-                12.0,
-            );
-        }
-        // Grupo recolhido: resumo do que está dentro no lugar dos detalhes.
-        let details = if row.collapsed && row.children > 0 {
-            crate::ui::i18n::group_summary(row.children, unread)
-        } else {
-            sidebar_details(info)
-        };
-        if !details.is_empty() {
-            text(
-                gpu,
-                x0,
-                y + 48.0,
-                truncate_title(&details, max_chars),
-                colors.ansi[6],
-                12.0,
-            );
-        }
-        if unread > 0 {
-            // Badge de avisos não lidos.
-            let badge = format!("{}", unread.min(99));
-            let badge_bg = glow.unwrap_or(colors.ansi[3]);
-            let badge_x = width - 34.0 - buttons_room;
-            under.add_color(badge_x, y + 8.0, 22.0, 18.0, badge_bg, 1.0);
-            text(gpu, badge_x + 5.0, y + 9.0, badge, colors.background, 12.0);
-            // Estilos com marca ao lado do contador: giratório ou ponto.
-            use crate::ui::tab_animation::{spinner_frame, TabAnimation};
-            let mark = match motion.style {
-                TabAnimation::Spinner
-                    if notice_age
-                        .is_some_and(|age| crate::ui::glow::is_notice_animating(age, motion)) =>
-                {
-                    Some(spinner_frame(spinner_clock(), motion.speed))
-                }
-                TabAnimation::Dot => Some("\u{25cf}"),
-                _ => None,
-            };
-            if let Some(mark) = mark {
-                text(
-                    gpu,
-                    badge_x - 16.0,
-                    y + 8.0,
-                    mark.to_string(),
-                    badge_bg,
-                    13.0,
-                );
-            }
-        }
-        if let Some(button) = hovered_button {
-            for (kind, glyph) in [
-                (CardButton::More, "\u{22ef}"),
-                (CardButton::Close, "\u{00d7}"),
-            ] {
-                let rect = card_button_rect(kind, y, width);
-                draw_small_button(under, gpu, rect, glyph, button == Some(kind), colors);
-            }
+        Self {
+            row,
+            info,
+            unread,
+            glow,
+            tab_color,
+            accent,
+            motion,
+            notice_age,
+            hovered_button,
+            buttons_room,
         }
     }
-    render_sidebar_drag(app, &rows, width, colors, under);
-    render_plugin_statuses(
-        app,
-        width,
-        window_height - FOOTER_HEIGHT,
-        colors,
-        gpu,
-        under,
+}
+
+/// Mouse em cima do cartão `i` (sem arrastar nem renomear): o botão sob ele.
+fn card_hovered_button(ctx: &SidebarCtx, i: usize) -> Option<Option<CardButton>> {
+    let app = ctx.app;
+    match app.hover() {
+        Hover::Card { tab, button }
+            if ctx.tab_id(i) == Some(tab)
+                && app.sidebar_drag().is_none()
+                && app.tab_rename().map(|r| r.tab) != Some(tab) =>
+        {
+            Some(button)
+        }
+        _ => None,
+    }
+}
+
+/// Um cartão da sidebar, de baixo para cima: fundo, faixa de aviso,
+/// árvore do grupo, título, detalhes, contador e botões.
+fn render_sidebar_card(
+    ctx: &SidebarCtx,
+    row: SidebarRow,
+    info: &crate::ui::sidebar_info::TabSidebarInfo,
+    gpu: &mut GpuState,
+    under: &mut QuadBatch,
+) {
+    let card = SidebarCard::new(ctx, row, info);
+    draw_card_background(ctx, &card, under);
+    draw_card_notice_stripe(ctx, &card, under);
+    draw_card_tree(ctx, &card, gpu, under);
+    // Mouse em cima do cartão: aparecem × e ⋯ no canto (o título encolhe).
+    let (max_chars, title_chars_max) = card_text_room(ctx, &card, under);
+    draw_card_title(ctx, &card, title_chars_max, gpu, under);
+    draw_card_details(ctx, &card, max_chars, gpu);
+    draw_card_badge(ctx, &card, gpu, under);
+    draw_card_buttons(ctx, &card, gpu, under);
+}
+
+/// Fundo do cartão: tingido pela cor da tab, destacado se ativo, ou um
+/// pouco diferente no cartão de cima de um grupo.
+fn draw_card_background(ctx: &SidebarCtx, card: &SidebarCard, under: &mut QuadBatch) {
+    let (colors, width, y) = (ctx.colors, ctx.width, card.row.y);
+    if let Some(color) = card.tab_color {
+        // Cartão levemente tingido e faixa na cor.
+        under.add_color(
+            0.0,
+            y,
+            width - 1.0,
+            SIDEBAR_ENTRY_HEIGHT,
+            blend_color(&colors.background, &color, 0.10),
+            1.0,
+        );
+        under.add_color(0.0, y, 3.0, SIDEBAR_ENTRY_HEIGHT, color, 1.0);
+    }
+    if card.row.tab == ctx.active {
+        under.add_color(
+            0.0,
+            y,
+            width - 1.0,
+            SIDEBAR_ENTRY_HEIGHT,
+            blend_color(&colors.background, &card.accent, 0.16),
+            1.0,
+        );
+        under.add_color(0.0, y, 3.0, SIDEBAR_ENTRY_HEIGHT, card.accent, 1.0);
+    } else if card.row.children > 0 && card.tab_color.is_none() {
+        // Cartão de cima de um grupo: fundo um pouco diferente.
+        under.add_color(
+            0.0,
+            y,
+            width - 1.0,
+            SIDEBAR_ENTRY_HEIGHT,
+            blend_color(&colors.background, &colors.foreground, 0.08),
+            1.0,
+        );
+    }
+}
+
+/// Aviso: faixa na cor (animada conforme o estilo escolhido, #26).
+fn draw_card_notice_stripe(ctx: &SidebarCtx, card: &SidebarCard, under: &mut QuadBatch) {
+    use crate::ui::tab_animation::TabAnimation;
+    let (Some(glow), Some(age)) = (card.glow, card.notice_age) else {
+        return;
+    };
+    let y = card.row.y;
+    match card.motion.style {
+        TabAnimation::Wave => {
+            // A cor desce pela faixa em pedaços adiantados.
+            const SEGMENTS: usize = 6;
+            let step = SIDEBAR_ENTRY_HEIGHT / SEGMENTS as f32;
+            for k in 0..SEGMENTS {
+                let color = crate::ui::glow::notice_color(
+                    &glow_accents(ctx.colors),
+                    age,
+                    card.motion,
+                    1.0 - k as f32 / SEGMENTS as f32,
+                );
+                under.add_color(0.0, y + k as f32 * step, 4.0, step + 0.5, color, 1.0);
+            }
+        }
+        TabAnimation::Dot => {}
+        _ => under.add_color(0.0, y, 4.0, SIDEBAR_ENTRY_HEIGHT, glow, 1.0),
+    }
+}
+
+/// Árvore do grupo (├─ / └─ ligando a de cima a cada uma de dentro), ponto
+/// de status, linha de baixo do cartão e seta de recolher.
+fn draw_card_tree(ctx: &SidebarCtx, card: &SidebarCard, gpu: &mut GpuState, under: &mut QuadBatch) {
+    let (colors, row) = (ctx.colors, &card.row);
+    let (x0, y) = (row.text_x(), row.y);
+    let tree_color = blend_color(&colors.background, &card.accent, 0.75);
+    for line in crate::ui::sidebar_rows::tree_lines(row) {
+        under.add_color(line.x, line.y, line.width, line.height, tree_color, 1.0);
+    }
+    if let Some(dot) = crate::ui::sidebar_rows::tree_dot(row) {
+        let dot_color = card_dot_color(ctx, card, tree_color);
+        under.add_color(dot.x, dot.y, dot.width, dot.height, dot_color, 1.0);
+    }
+    under.add_color(
+        x0 - 6.0,
+        y + SIDEBAR_ENTRY_HEIGHT - 1.0,
+        ctx.width - x0 - 2.0,
+        1.0,
+        blend_color(&colors.background, &colors.foreground, 0.1),
+        1.0,
     );
-    render_sidebar_footer(app, width, window_height, colors, gpu, under);
+    if row.children > 0 {
+        let arrow = if row.collapsed {
+            "\u{25b6}"
+        } else {
+            "\u{25bc}"
+        };
+        ctx.text(
+            gpu,
+            5.0,
+            y + 9.0,
+            arrow.to_string(),
+            colors.foreground,
+            12.0,
+        );
+    }
+}
+
+/// Ponto de status: cor do aviso, ou a da árvore.
+fn card_dot_color(
+    ctx: &SidebarCtx,
+    card: &SidebarCard,
+    tree_color: glyphon::Color,
+) -> glyphon::Color {
+    if card.info.unread > 0 {
+        card.glow.unwrap_or(ctx.colors.ansi[3])
+    } else if card.row.tab == ctx.active {
+        card.accent
+    } else {
+        tree_color
+    }
+}
+
+/// Quantos caracteres cabem nas linhas de detalhe e no título; desenha o
+/// alfinete da tab persistente, que come parte desse espaço.
+fn card_text_room(ctx: &SidebarCtx, card: &SidebarCard, under: &mut QuadBatch) -> (usize, usize) {
+    let (width, x0) = (ctx.width, card.row.text_x());
+    let max_chars = ((width - x0 - 14.0) / (12.0 * 0.6)).max(4.0) as usize;
+    let title_chars_max =
+        ((width - x0 - 14.0 - card.buttons_room) / (12.0 * 0.6)).max(4.0) as usize;
+    // Alfinete da tab persistente, à direita do título (antes do badge).
+    let pin_space = if card.info.persistent {
+        // Com o mouse em cima, × e ⋯ ocupam o canto: o alfinete vai para a esquerda.
+        let px = width - if card.unread > 0 { 52.0 } else { 26.0 } - card.buttons_room;
+        draw_pin(under, px, card.row.y + 9.0, ctx.colors.ansi[4]);
+        3
+    } else {
+        0
+    };
+    (
+        max_chars.saturating_sub(pin_space),
+        title_chars_max.saturating_sub(pin_space),
+    )
+}
+
+/// Título do cartão (ou o campo de renomear); o cartão de cima de um grupo
+/// sai em negrito, com a contagem num selo.
+fn draw_card_title(
+    ctx: &SidebarCtx,
+    card: &SidebarCard,
+    title_chars_max: usize,
+    gpu: &mut GpuState,
+    under: &mut QuadBatch,
+) {
+    let (app, colors, row) = (ctx.app, ctx.colors, &card.row);
+    let (x0, y) = (row.text_x(), row.y);
+    let title_color = if row.tab == ctx.active {
+        colors.foreground
+    } else {
+        ctx.dim
+    };
+    let rename = app
+        .tab_rename()
+        .filter(|r| ctx.tab_id(row.tab) == Some(r.tab));
+    if let Some(rename) = rename {
+        render_rename_field(rename, x0, y, ctx.width, colors, gpu, under);
+        return;
+    }
+    let title = truncate_title(
+        &display_title(app, &card.info.title),
+        title_chars_max.saturating_sub(4),
+    );
+    if row.children == 0 {
+        ctx.text(gpu, x0, y + 8.0, title, title_color, 13.0);
+        return;
+    }
+    // Cartão de cima em negrito (o texto desenhado duas vezes, meio pixel
+    // ao lado) e a contagem num selo.
+    let title_chars = title.chars().count();
+    ctx.text(
+        gpu,
+        x0 + 0.6,
+        y + 8.0,
+        title.clone(),
+        colors.foreground,
+        13.0,
+    );
+    ctx.text(gpu, x0, y + 8.0, title, colors.foreground, 13.0);
+    let count = format!("{}", row.children);
+    let badge_x = x0 + title_chars as f32 * 13.0 * 0.6 + 8.0;
+    let badge_w = mono_text_width(&count, 11.0) + 10.0;
+    under.add_color(
+        badge_x,
+        y + 8.0,
+        badge_w,
+        17.0,
+        blend_color(&colors.background, &colors.ansi[4], 0.45),
+        1.0,
+    );
+    ctx.text(gpu, badge_x + 5.0, y + 9.0, count, colors.foreground, 11.0);
+}
+
+/// Linhas de detalhe: memória e diretório, e embaixo branch/portas (ou o
+/// resumo do grupo recolhido).
+fn draw_card_details(ctx: &SidebarCtx, card: &SidebarCard, max_chars: usize, gpu: &mut GpuState) {
+    let (info, row, dim) = (card.info, &card.row, ctx.dim);
+    let (x0, y) = (row.text_x(), row.y);
+    // Memória da tab, discreta, à direita da linha do diretório.
+    let memory = info.memory_kb.map(crate::ui::sidebar_info::format_memory);
+    let memory_chars = memory.as_ref().map_or(0, |m| m.chars().count() + 2);
+    if let Some(memory) = &memory {
+        let x = ctx.width - 14.0 - memory.chars().count() as f32 * 12.0 * 0.6;
+        ctx.text(gpu, x, y + 29.0, memory.clone(), dim, 12.0);
+    }
+    if let Some(cwd) = &info.cwd {
+        ctx.text(
+            gpu,
+            x0,
+            y + 29.0,
+            truncate_title(cwd, max_chars.saturating_sub(memory_chars)),
+            dim,
+            12.0,
+        );
+    }
+    // Grupo recolhido: resumo do que está dentro no lugar dos detalhes.
+    let details = if row.collapsed && row.children > 0 {
+        crate::ui::i18n::group_summary(row.children, card.unread)
+    } else {
+        sidebar_details(info)
+    };
+    if !details.is_empty() {
+        ctx.text(
+            gpu,
+            x0,
+            y + 48.0,
+            truncate_title(&details, max_chars),
+            ctx.colors.ansi[6],
+            12.0,
+        );
+    }
+}
+
+/// Badge de avisos não lidos e, nos estilos que têm, a marca ao lado dele
+/// (giratório ou ponto).
+fn draw_card_badge(
+    ctx: &SidebarCtx,
+    card: &SidebarCard,
+    gpu: &mut GpuState,
+    under: &mut QuadBatch,
+) {
+    use crate::ui::tab_animation::{spinner_frame, TabAnimation};
+    if card.unread == 0 {
+        return;
+    }
+    let (colors, y, motion) = (ctx.colors, card.row.y, card.motion);
+    let badge = format!("{}", card.unread.min(99));
+    let badge_bg = card.glow.unwrap_or(colors.ansi[3]);
+    let badge_x = ctx.width - 34.0 - card.buttons_room;
+    under.add_color(badge_x, y + 8.0, 22.0, 18.0, badge_bg, 1.0);
+    ctx.text(gpu, badge_x + 5.0, y + 9.0, badge, colors.background, 12.0);
+    // Estilos com marca ao lado do contador: giratório ou ponto.
+    let mark = match motion.style {
+        TabAnimation::Spinner
+            if card
+                .notice_age
+                .is_some_and(|age| crate::ui::glow::is_notice_animating(age, motion)) =>
+        {
+            Some(spinner_frame(spinner_clock(), motion.speed))
+        }
+        TabAnimation::Dot => Some("\u{25cf}"),
+        _ => None,
+    };
+    if let Some(mark) = mark {
+        ctx.text(
+            gpu,
+            badge_x - 16.0,
+            y + 8.0,
+            mark.to_string(),
+            badge_bg,
+            13.0,
+        );
+    }
+}
+
+/// Botões × e ⋯ no canto do cartão sob o mouse.
+fn draw_card_buttons(
+    ctx: &SidebarCtx,
+    card: &SidebarCard,
+    gpu: &mut GpuState,
+    under: &mut QuadBatch,
+) {
+    let Some(button) = card.hovered_button else {
+        return;
+    };
+    for (kind, glyph) in [
+        (CardButton::More, "\u{22ef}"),
+        (CardButton::Close, "\u{00d7}"),
+    ] {
+        let rect = card_button_rect(kind, card.row.y, ctx.width);
+        draw_small_button(under, gpu, rect, glyph, button == Some(kind), ctx.colors);
+    }
 }
 
 /// Rodapé da sidebar: um botão por atalho (temas, SSH, navegador, avisos,
@@ -1796,28 +2033,11 @@ fn render_quick_connect(
     gpu: &mut GpuState,
     over: &mut QuadBatch,
 ) -> (Rect, Option<ListGeometry>) {
-    use crate::ssh::QuickConnectField;
     use crate::ui::i18n::{tr, Text};
     use crate::ui::quick_connect::{browse_rect, field_rects, LIST_OFFSET};
     const ROW: f32 = 28.0;
     let width = 620.0f32.min(window_width - 40.0);
-    let items: Vec<String> = ui
-        .filtered_recent()
-        .iter()
-        .map(|recent| format!("\u{21ba}  {}", recent.connection_string))
-        .chain(ui.filtered_hosts().iter().map(|host| {
-            let target = host
-                .host_name
-                .clone()
-                .unwrap_or_else(|| host.pattern.clone());
-            let user = host
-                .user
-                .as_deref()
-                .map(|u| format!("{u}@"))
-                .unwrap_or_default();
-            format!("\u{2192}  {:<18} {user}{target}", host.pattern)
-        }))
-        .collect();
+    let items = quick_connect_items(ui);
     let x = ((window_width - width) / 2.0).round();
     let y = (window_height * 0.12).clamp(40.0, 120.0).round();
     let max_rows = ((window_height - y - 16.0 - 192.0) / ROW).max(0.0) as usize;
@@ -1847,48 +2067,7 @@ fn render_quick_connect(
     );
 
     for (field, rect) in field_rects(panel) {
-        let label = tr(match field {
-            QuickConnectField::Host => Text::SshFieldHost,
-            QuickConnectField::User => Text::SshFieldUser,
-            QuickConnectField::Port => Text::SshFieldPort,
-            QuickConnectField::IdentityFile => Text::SshPrivateKey,
-            QuickConnectField::Passphrase => Text::SshKeyPassphrase,
-        });
-        let focused = ui.focused_field() == field;
-        let fill = if focused { 0.18 } else { 0.1 };
-        let bg = blend_color(&colors.background, &colors.foreground, fill);
-        over.add_color(rect.x, rect.y, rect.width, rect.height, bg, 1.0);
-        if focused {
-            over.add_color(
-                rect.x,
-                rect.y + rect.height - 2.0,
-                rect.width,
-                2.0,
-                colors.ansi[2],
-                1.0,
-            );
-        }
-        let value = if field == QuickConnectField::Passphrase {
-            ui.dialog.masked_passphrase()
-        } else {
-            ui.get_field(field).to_string()
-        };
-        let (text, color) = if value.is_empty() {
-            (
-                label.to_string(),
-                blend_color(&colors.background, &colors.foreground, 0.53),
-            )
-        } else {
-            (value, colors.foreground)
-        };
-        let room = ((rect.width - 16.0) / 8.5).max(1.0) as usize;
-        gpu.add_text_overlay(
-            rect.x + 8.0,
-            rect.y + 9.0,
-            truncate_title(&text, room),
-            color,
-            14.0,
-        );
+        draw_quick_connect_field(ui, field, rect, colors, gpu, over);
     }
     let browse = browse_rect(panel);
     over.add_color(
@@ -1967,6 +2146,89 @@ fn render_quick_connect(
             total: items.len(),
         }),
     )
+}
+
+/// Linhas da lista do seletor SSH: conexões recentes e depois os hosts do
+/// `~/.ssh/config`.
+fn quick_connect_items(ui: &crate::ui::quick_connect::QuickConnectUI) -> Vec<String> {
+    ui.filtered_recent()
+        .iter()
+        .map(|recent| format!("\u{21ba}  {}", recent.connection_string))
+        .chain(ui.filtered_hosts().iter().map(|host| {
+            let target = host
+                .host_name
+                .clone()
+                .unwrap_or_else(|| host.pattern.clone());
+            let user = host
+                .user
+                .as_deref()
+                .map(|u| format!("{u}@"))
+                .unwrap_or_default();
+            format!("\u{2192}  {:<18} {user}{target}", host.pattern)
+        }))
+        .collect()
+}
+
+/// Rótulo (e texto de exemplo) de um campo do seletor SSH.
+fn quick_connect_field_label(field: crate::ssh::QuickConnectField) -> &'static str {
+    use crate::ssh::QuickConnectField;
+    use crate::ui::i18n::{tr, Text};
+    tr(match field {
+        QuickConnectField::Host => Text::SshFieldHost,
+        QuickConnectField::User => Text::SshFieldUser,
+        QuickConnectField::Port => Text::SshFieldPort,
+        QuickConnectField::IdentityFile => Text::SshPrivateKey,
+        QuickConnectField::Passphrase => Text::SshKeyPassphrase,
+    })
+}
+
+/// Um campo do seletor SSH: caixa, traço do foco e valor (ou o rótulo,
+/// apagado, quando vazio).
+fn draw_quick_connect_field(
+    ui: &crate::ui::quick_connect::QuickConnectUI,
+    field: crate::ssh::QuickConnectField,
+    rect: Rect,
+    colors: &RenderColors,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) {
+    use crate::ssh::QuickConnectField;
+    let label = quick_connect_field_label(field);
+    let focused = ui.focused_field() == field;
+    let fill = if focused { 0.18 } else { 0.1 };
+    let bg = blend_color(&colors.background, &colors.foreground, fill);
+    over.add_color(rect.x, rect.y, rect.width, rect.height, bg, 1.0);
+    if focused {
+        over.add_color(
+            rect.x,
+            rect.y + rect.height - 2.0,
+            rect.width,
+            2.0,
+            colors.ansi[2],
+            1.0,
+        );
+    }
+    let value = if field == QuickConnectField::Passphrase {
+        ui.dialog.masked_passphrase()
+    } else {
+        ui.get_field(field).to_string()
+    };
+    let (text, color) = if value.is_empty() {
+        (
+            label.to_string(),
+            blend_color(&colors.background, &colors.foreground, 0.53),
+        )
+    } else {
+        (value, colors.foreground)
+    };
+    let room = ((rect.width - 16.0) / 8.5).max(1.0) as usize;
+    gpu.add_text_overlay(
+        rect.x + 8.0,
+        rect.y + 9.0,
+        truncate_title(&text, room),
+        color,
+        14.0,
+    );
 }
 
 /// Quebra o texto em linhas de até `width` caracteres (por palavra).
@@ -2282,70 +2544,105 @@ fn render_panes(
             1.0,
         );
     }
-    let hover = app.hover();
+    let ctx = PaneRenderCtx {
+        tab,
+        app,
+        layout,
+        colors,
+        window_focused,
+        multiple,
+        hover: app.hover(),
+    };
     for (id, outer) in rects {
-        let Some(buffer) = tab.pane_buffer(id) else {
-            continue;
-        };
-        if outer.cols == 0 || outer.rows == 0 {
-            continue;
-        }
-        let focused = id == tab.focused_pane();
-        // Tab dividida: a primeira linha do painel é a barra de título.
-        let rect = if multiple { outer.content() } else { outer };
-        if multiple && rect != outer {
-            let (bx, by, bw, _) = pane_pixels(layout, outer);
-            let hot_close = matches!(hover, Hover::Pane { pane, close: true } if pane == id);
-            draw_pane_title_bar(
-                gpu,
-                under,
-                over,
-                colors,
-                Rect::new(bx, by, bw, ch),
-                &app.pane_label(tab, id),
-                focused,
-                hot_close,
-            );
-        }
-        let pane_layout = GridLayout {
-            origin_x: layout.origin_x + rect.col as f32 * cw,
-            origin_y: layout.origin_y + rect.row as f32 * ch,
-            ..*layout
-        };
-        render_grid(
-            id,
-            buffer.grid(),
-            &pane_layout,
-            colors,
-            &app.config.terminal.cursor_style,
-            window_focused && focused,
+        render_pane(&ctx, id, outer, gpu, under, over);
+    }
+    draw_dividers(tab, area, layout, colors, under);
+}
+
+/// O que todos os painéis de uma tab usam ao serem desenhados.
+struct PaneRenderCtx<'a> {
+    tab: &'a crate::ui::tabs::Tab,
+    app: &'a AppState,
+    layout: &'a GridLayout,
+    colors: &'a RenderColors,
+    window_focused: bool,
+    /// A tab está dividida (mais de um painel).
+    multiple: bool,
+    hover: Hover,
+}
+
+/// Um painel da tab: barra de título (se dividida), grid, anel de aviso e
+/// véu de fora de foco.
+fn render_pane(
+    ctx: &PaneRenderCtx,
+    id: PaneId,
+    outer: CellRect,
+    gpu: &mut GpuState,
+    under: &mut QuadBatch,
+    over: &mut QuadBatch,
+) {
+    let (tab, app, layout, colors) = (ctx.tab, ctx.app, ctx.layout, ctx.colors);
+    let (cw, ch) = (layout.cell_width, layout.cell_height);
+    let Some(buffer) = tab.pane_buffer(id) else {
+        return;
+    };
+    if outer.cols == 0 || outer.rows == 0 {
+        return;
+    }
+    let focused = id == tab.focused_pane();
+    // Tab dividida: a primeira linha do painel é a barra de título.
+    let rect = if ctx.multiple { outer.content() } else { outer };
+    if ctx.multiple && rect != outer {
+        let (bx, by, bw, _) = pane_pixels(layout, outer);
+        let hot_close = matches!(ctx.hover, Hover::Pane { pane, close: true } if pane == id);
+        draw_pane_title_bar(
             gpu,
             under,
             over,
+            colors,
+            Rect::new(bx, by, bw, ch),
+            &app.pane_label(tab, id),
+            focused,
+            hot_close,
         );
-        let (w, h) = (rect.cols as f32 * cw, rect.rows as f32 * ch);
-        if app.notifications().has_unread(id) {
-            let age = app
-                .notifications()
-                .unread_age(id)
-                .unwrap_or(crate::ui::glow::GLOW_DURATION);
-            let motion = app.motion();
-            let ring = crate::ui::glow::notice_color(&glow_accents(colors), age, motion, 0.0);
-            let thickness = crate::ui::glow::notice_ring_width(age, motion);
-            draw_ring(over, &pane_layout, w, h, ring, thickness);
-        }
-        if multiple && !focused {
-            over.add_color(
-                pane_layout.origin_x,
-                pane_layout.origin_y,
-                w,
-                h,
-                colors.background,
-                0.35,
-            );
-        }
     }
-    draw_dividers(tab, area, layout, colors, under);
+    let pane_layout = GridLayout {
+        origin_x: layout.origin_x + rect.col as f32 * cw,
+        origin_y: layout.origin_y + rect.row as f32 * ch,
+        ..*layout
+    };
+    render_grid(
+        id,
+        buffer.grid(),
+        &pane_layout,
+        colors,
+        &app.config.terminal.cursor_style,
+        ctx.window_focused && focused,
+        gpu,
+        under,
+        over,
+    );
+    let (w, h) = (rect.cols as f32 * cw, rect.rows as f32 * ch);
+    if app.notifications().has_unread(id) {
+        let age = app
+            .notifications()
+            .unread_age(id)
+            .unwrap_or(crate::ui::glow::GLOW_DURATION);
+        let motion = app.motion();
+        let ring = crate::ui::glow::notice_color(&glow_accents(colors), age, motion, 0.0);
+        let thickness = crate::ui::glow::notice_ring_width(age, motion);
+        draw_ring(over, &pane_layout, w, h, ring, thickness);
+    }
+    if ctx.multiple && !focused {
+        over.add_color(
+            pane_layout.origin_x,
+            pane_layout.origin_y,
+            w,
+            h,
+            colors.background,
+            0.35,
+        );
+    }
 }
 
 /// Barra de título de um painel da tab dividida (#32): programa e título à
@@ -2995,7 +3292,7 @@ fn render_settings_screen(
     over: &mut QuadBatch,
 ) -> (Rect, ListGeometry) {
     use crate::ui::i18n::{tr, Text};
-    use crate::ui::settings::{RowKind, SettingsSection, SECTIONS};
+    use crate::ui::settings::SettingsSection;
     let layout = settings_layout(screen, window_width, window_height);
     let Rect {
         x,
@@ -3026,6 +3323,90 @@ fn render_settings_screen(
     );
 
     // Seções.
+    draw_settings_sections(screen, &layout, colors, dim, gpu, over);
+    over.add_color(
+        x + SETTINGS_SECTIONS_WIDTH + 18.0,
+        y + 52.0,
+        1.0,
+        height - 108.0,
+        border,
+        1.0,
+    );
+
+    // Busca da seção de atalhos.
+    if let Some(search) = layout.search {
+        draw_settings_search(screen, search, colors, dim, gpu, over);
+    }
+
+    // Linhas da seção.
+    let list = layout.list;
+    let rows = screen.rows();
+    if rows.is_empty() {
+        gpu.add_text_overlay(
+            list.x + 10.0,
+            list.y + 8.0,
+            tr(Text::ShortcutsNone),
+            dim,
+            14.0,
+        );
+    }
+    let ctx = SettingsRowCtx {
+        screen,
+        list,
+        colors,
+        dim,
+        char_width: 14.0 * 0.6,
+    };
+    for (row_index, (index, row)) in rows
+        .iter()
+        .enumerate()
+        .skip(list.first)
+        .take(list.visible)
+        .enumerate()
+    {
+        let ry = list.y + row_index as f32 * SETTINGS_ROW;
+        draw_settings_row(&ctx, ry, index, row, gpu, over);
+    }
+    // Há mais linhas: setinhas indicam para onde rola.
+    draw_settings_scroll_marks(list, dim, gpu);
+
+    if screen.section() == SettingsSection::Appearance {
+        render_animation_preview(screen, &layout, colors, gpu, over);
+    }
+
+    // Rodapé: dica e botões.
+    let hint = settings_hint(screen);
+    let hint_room = ((layout.save.x - x - 30.0) / (12.0 * 0.6)) as usize;
+    gpu.add_text_overlay(
+        x + 20.0,
+        y + height - 36.0,
+        truncate_title(hint, hint_room),
+        dim,
+        12.0,
+    );
+    draw_settings_buttons(&layout, colors, gpu, over);
+    (layout.panel, list)
+}
+
+/// O que as linhas da tela de configurações usam em comum.
+struct SettingsRowCtx<'a> {
+    screen: &'a SettingsScreen,
+    list: ListGeometry,
+    colors: &'a RenderColors,
+    dim: glyphon::Color,
+    char_width: f32,
+}
+
+/// Seções da tela de configurações, com a aberta em destaque.
+fn draw_settings_sections(
+    screen: &SettingsScreen,
+    layout: &SettingsLayout,
+    colors: &RenderColors,
+    dim: glyphon::Color,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) {
+    use crate::ui::settings::SECTIONS;
     for (rect, section) in layout.sections.iter().zip(SECTIONS) {
         let active = *section == screen.section();
         if active {
@@ -3042,140 +3423,145 @@ fn render_settings_screen(
         let color = if active { colors.foreground } else { dim };
         gpu.add_text_overlay(rect.x + 12.0, rect.y + 7.0, section.label(), color, 14.0);
     }
+}
+
+/// Caixa de busca da seção de atalhos.
+fn draw_settings_search(
+    screen: &SettingsScreen,
+    search: Rect,
+    colors: &RenderColors,
+    dim: glyphon::Color,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) {
+    use crate::ui::i18n::{tr, Text};
     over.add_color(
-        x + SETTINGS_SECTIONS_WIDTH + 18.0,
-        y + 52.0,
-        1.0,
-        height - 108.0,
-        border,
+        search.x,
+        search.y,
+        search.width,
+        search.height,
+        blend_color(&colors.background, &colors.foreground, 0.12),
         1.0,
     );
+    let (text, color) = if screen.query().is_empty() {
+        (tr(Text::ShortcutsFilter).to_string(), dim)
+    } else {
+        (screen.query().to_string(), colors.foreground)
+    };
+    gpu.add_text_overlay(search.x + 10.0, search.y + 7.0, text, color, 13.0);
+}
 
-    // Busca da seção de atalhos.
-    if let Some(search) = layout.search {
+/// Uma linha da seção: rótulo à esquerda e valor (ou campo de texto) à direita.
+fn draw_settings_row(
+    ctx: &SettingsRowCtx,
+    ry: f32,
+    index: usize,
+    row: &crate::ui::settings::SettingsRow,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) {
+    use crate::ui::settings::RowKind;
+    let (list, colors, char_width) = (ctx.list, ctx.colors, ctx.char_width);
+    if index == ctx.screen.selected() {
         over.add_color(
-            search.x,
-            search.y,
-            search.width,
-            search.height,
-            blend_color(&colors.background, &colors.foreground, 0.12),
+            list.x,
+            ry,
+            list.width,
+            SETTINGS_ROW - 2.0,
+            colors.selection_background,
             1.0,
         );
-        let (text, color) = if screen.query().is_empty() {
-            (tr(Text::ShortcutsFilter).to_string(), dim)
-        } else {
-            (screen.query().to_string(), colors.foreground)
-        };
-        gpu.add_text_overlay(search.x + 10.0, search.y + 7.0, text, color, 13.0);
     }
+    if row.kind == RowKind::Text {
+        draw_settings_text_row(ctx, ry, index, row, gpu, over);
+        return;
+    }
+    let value = match row.kind {
+        RowKind::Choice => format!("\u{2039} {} \u{203a}", row.value),
+        RowKind::Action if row.value.is_empty() => String::new(),
+        RowKind::Action => format!("[ {} ]", row.value),
+        _ => row.value.clone(),
+    };
+    let value_color = match row.kind {
+        RowKind::Action => colors.ansi[4],
+        RowKind::Shortcut => colors.ansi[6],
+        RowKind::Info => ctx.dim,
+        _ => colors.foreground,
+    };
+    let max_value = ((list.width * 0.55) / char_width) as usize;
+    let value = truncate_title(&value, max_value.max(6));
+    let value_width = mono_text_width(&value, 14.0);
+    let label_room = ((list.width - value_width - 30.0) / char_width).max(4.0) as usize;
+    gpu.add_text_overlay(
+        list.x + 10.0,
+        ry + 8.0,
+        truncate_title(&row.label, label_room),
+        colors.foreground,
+        14.0,
+    );
+    gpu.add_text_overlay(
+        list.x + list.width - 10.0 - value_width,
+        ry + 8.0,
+        value,
+        value_color,
+        14.0,
+    );
+}
 
-    // Linhas da seção.
-    let list = layout.list;
-    let rows = screen.rows();
-    let char_width = 14.0 * 0.6;
-    if rows.is_empty() {
-        gpu.add_text_overlay(
-            list.x + 10.0,
-            list.y + 8.0,
-            tr(Text::ShortcutsNone),
-            dim,
-            14.0,
-        );
-    }
-    for (row_index, (index, row)) in rows
-        .iter()
-        .enumerate()
-        .skip(list.first)
-        .take(list.visible)
-        .enumerate()
-    {
-        let ry = list.y + row_index as f32 * SETTINGS_ROW;
-        if index == screen.selected() {
-            over.add_color(
-                list.x,
-                ry,
-                list.width,
-                SETTINGS_ROW - 2.0,
-                colors.selection_background,
-                1.0,
-            );
+/// Campo de texto: caixa à direita do rótulo, com cursor na linha
+/// selecionada.
+fn draw_settings_text_row(
+    ctx: &SettingsRowCtx,
+    ry: f32,
+    index: usize,
+    row: &crate::ui::settings::SettingsRow,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) {
+    let (list, colors, char_width) = (ctx.list, ctx.colors, ctx.char_width);
+    let field_x = list.x + (list.width * 0.42).max(180.0);
+    let field_w = list.x + list.width - 10.0 - field_x;
+    over.add_color(
+        field_x,
+        ry + 3.0,
+        field_w,
+        SETTINGS_ROW - 8.0,
+        blend_color(&colors.background, &colors.foreground, 0.12),
+        1.0,
+    );
+    let fit = ((field_w - 12.0) / char_width).max(4.0) as usize;
+    let (shown, cursor) = match ctx.screen.text_cursor() {
+        Some((selected, cursor)) if selected == index => {
+            // Janela do texto que acompanha o cursor.
+            let start = (cursor + 1).saturating_sub(fit);
+            let text: String = row.value.chars().skip(start).take(fit).collect();
+            (text, Some(cursor.saturating_sub(start)))
         }
-        if row.kind == RowKind::Text {
-            // Campo de texto: caixa à direita do rótulo, com cursor na linha
-            // selecionada.
-            let field_x = list.x + (list.width * 0.42).max(180.0);
-            let field_w = list.x + list.width - 10.0 - field_x;
-            over.add_color(
-                field_x,
-                ry + 3.0,
-                field_w,
-                SETTINGS_ROW - 8.0,
-                blend_color(&colors.background, &colors.foreground, 0.12),
-                1.0,
-            );
-            let fit = ((field_w - 12.0) / char_width).max(4.0) as usize;
-            let (shown, cursor) = match screen.text_cursor() {
-                Some((selected, cursor)) if selected == index => {
-                    // Janela do texto que acompanha o cursor.
-                    let start = (cursor + 1).saturating_sub(fit);
-                    let text: String = row.value.chars().skip(start).take(fit).collect();
-                    (text, Some(cursor.saturating_sub(start)))
-                }
-                _ => (truncate_title(&row.value, fit), None),
-            };
-            gpu.add_text_overlay(field_x + 6.0, ry + 8.0, shown, colors.foreground, 14.0);
-            if let Some(at) = cursor {
-                over.add_color(
-                    field_x + 6.0 + at as f32 * char_width,
-                    ry + 7.0,
-                    1.5,
-                    17.0,
-                    colors.foreground,
-                    1.0,
-                );
-            }
-            let label_room = ((field_x - list.x - 20.0) / char_width).max(4.0) as usize;
-            gpu.add_text_overlay(
-                list.x + 10.0,
-                ry + 8.0,
-                truncate_title(&row.label, label_room),
-                colors.foreground,
-                14.0,
-            );
-            continue;
-        }
-        let value = match row.kind {
-            RowKind::Choice => format!("\u{2039} {} \u{203a}", row.value),
-            RowKind::Action if row.value.is_empty() => String::new(),
-            RowKind::Action => format!("[ {} ]", row.value),
-            _ => row.value.clone(),
-        };
-        let value_color = match row.kind {
-            RowKind::Action => colors.ansi[4],
-            RowKind::Shortcut => colors.ansi[6],
-            RowKind::Info => dim,
-            _ => colors.foreground,
-        };
-        let max_value = ((list.width * 0.55) / char_width) as usize;
-        let value = truncate_title(&value, max_value.max(6));
-        let value_width = mono_text_width(&value, 14.0);
-        let label_room = ((list.width - value_width - 30.0) / char_width).max(4.0) as usize;
-        gpu.add_text_overlay(
-            list.x + 10.0,
-            ry + 8.0,
-            truncate_title(&row.label, label_room),
+        _ => (truncate_title(&row.value, fit), None),
+    };
+    gpu.add_text_overlay(field_x + 6.0, ry + 8.0, shown, colors.foreground, 14.0);
+    if let Some(at) = cursor {
+        over.add_color(
+            field_x + 6.0 + at as f32 * char_width,
+            ry + 7.0,
+            1.5,
+            17.0,
             colors.foreground,
-            14.0,
-        );
-        gpu.add_text_overlay(
-            list.x + list.width - 10.0 - value_width,
-            ry + 8.0,
-            value,
-            value_color,
-            14.0,
+            1.0,
         );
     }
-    // Há mais linhas: setinhas indicam para onde rola.
+    let label_room = ((field_x - list.x - 20.0) / char_width).max(4.0) as usize;
+    gpu.add_text_overlay(
+        list.x + 10.0,
+        ry + 8.0,
+        truncate_title(&row.label, label_room),
+        colors.foreground,
+        14.0,
+    );
+}
+
+/// Setinhas que indicam que a lista rola para cima ou para baixo.
+fn draw_settings_scroll_marks(list: ListGeometry, dim: glyphon::Color, gpu: &mut GpuState) {
     if list.first > 0 {
         gpu.add_text_overlay(
             list.x + list.width - 14.0,
@@ -3194,46 +3580,45 @@ fn render_settings_screen(
             11.0,
         );
     }
+}
 
-    if screen.section() == SettingsSection::Appearance {
-        render_animation_preview(screen, &layout, colors, gpu, over);
-    }
-
-    // Rodapé: dica e botões.
-    let hint = if screen.is_capturing() {
+/// Dica do rodapé da tela de configurações.
+fn settings_hint(screen: &SettingsScreen) -> &'static str {
+    use crate::ui::i18n::{tr, Text};
+    use crate::ui::settings::SettingsSection;
+    if screen.is_capturing() {
         tr(Text::ShortcutsPress)
     } else if screen.section() == SettingsSection::Shortcuts {
         tr(Text::SettingsHintShortcuts)
     } else {
         tr(Text::SettingsHint)
-    };
-    let hint_room = ((layout.save.x - x - 30.0) / (12.0 * 0.6)) as usize;
-    gpu.add_text_overlay(
-        x + 20.0,
-        y + height - 36.0,
-        truncate_title(hint, hint_room),
-        dim,
-        12.0,
-    );
+    }
+}
+
+/// Botões Salvar (em destaque) e Cancelar.
+fn draw_settings_buttons(
+    layout: &SettingsLayout,
+    colors: &RenderColors,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) {
+    use crate::ui::i18n::{tr, Text};
     for (rect, label, accent) in [
         (layout.save, tr(Text::Save), true),
         (layout.cancel, tr(Text::Cancel), false),
     ] {
-        let bg = if accent {
-            colors.ansi[4]
+        let (bg, fg) = if accent {
+            (colors.ansi[4], colors.background)
         } else {
-            blend_color(&colors.background, &colors.foreground, 0.16)
-        };
-        let fg = if accent {
-            colors.background
-        } else {
-            colors.foreground
+            (
+                blend_color(&colors.background, &colors.foreground, 0.16),
+                colors.foreground,
+            )
         };
         over.add_color(rect.x, rect.y, rect.width, rect.height, bg, 1.0);
         let text_x = rect.x + (rect.width - mono_text_width(label, 14.0)) / 2.0;
         gpu.add_text_overlay(text_x, rect.y + 7.0, label, fg, 14.0);
     }
-    (layout.panel, list)
 }
 
 /// Prévia da animação da tab na Aparência: um cartão de exemplo com aviso,
@@ -3448,10 +3833,15 @@ impl WindowManager {
 
         let mut window = Window::new(window_id, winit_window.clone(), create_info.config)?;
 
-        // Inicializa AppState
+        // Inicializa AppState (com `--dir`/`-e`, se vieram)
         let cols = 80;
         let rows = 24;
-        window.initialize_app_state(cols, rows)?;
+        window.initialize_app_state_with(
+            cols,
+            rows,
+            create_info.cwd.as_deref(),
+            create_info.command.as_deref(),
+        )?;
 
         // Atualiza título
         window.update_title();
@@ -3481,10 +3871,11 @@ impl WindowManager {
             window_factory().map_err(|e| anyhow::anyhow!("Failed to create window: {}", e))?;
 
         let cwd = create_info.cwd.clone();
+        let command = create_info.command.clone();
         let mut window = Window::new(window_id, winit_window.clone(), create_info.config)?;
 
         // Inicializa AppState
-        window.initialize_app_state_in(80, 24, cwd.as_deref())?;
+        window.initialize_app_state_with(80, 24, cwd.as_deref(), command.as_deref())?;
         window.update_title();
 
         // Registra mapeamento

@@ -499,13 +499,9 @@ mod tests {
         let r = connect(&missing.to_string_lossy());
         assert!(matches!(r, Err(CliError::ServerNotRunning(p)) if p.ends_with("nada.sock")));
 
-        // porta efêmera que acabou de ser liberada: ninguém escuta nela
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let addr = format!("127.0.0.1:{}", port);
+        // porta 0: ninguém escuta nela, nem um servidor de outro teste em
+        // paralelo (uma porta efêmera liberada podia ser reaproveitada)
+        let addr = "127.0.0.1:0".to_string();
         assert!(matches!(connect(&addr), Err(CliError::ServerNotRunning(a)) if a == addr));
     }
 

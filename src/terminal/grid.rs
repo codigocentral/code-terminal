@@ -446,6 +446,9 @@ impl Grid {
             return; // Já está ativo
         }
 
+        // A tela alternativa começa com o teclado tradicional (kitty).
+        self.modes.kitty_keyboard.clear_alternate();
+
         // Salva estado do buffer principal
         self.main_buffer_cells = Some(std::mem::take(&mut self.cells));
         self.main_buffer_scrollback = Some(std::mem::take(&mut self.scrollback));

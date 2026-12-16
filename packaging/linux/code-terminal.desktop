@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Code Terminal
+Comment=Modern terminal emulator
+Exec=code-terminal
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=code-terminal
+X-TerminalArgExec=-e
+X-TerminalArgDir=--dir

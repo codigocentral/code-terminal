@@ -443,8 +443,8 @@ fn apply_sidebar_options(app: &mut AppState, opts: &SnapshotOptions) {
     }
 }
 
-/// Executa o snapshot e grava o PNG.
-pub fn run(opts: &SnapshotOptions) -> Result<SnapshotReport> {
+/// Config do snapshot: a do usuário com tema e fonte pedidos.
+fn snapshot_config(opts: &SnapshotOptions) -> Result<Config> {
     let mut config = Config::load().unwrap_or_default();
     if let Some(theme) = &opts.theme {
         if !Theme::apply_to_config(theme, &mut config) {
@@ -454,6 +454,121 @@ pub fn run(opts: &SnapshotOptions) -> Result<SnapshotReport> {
     if let Some(size) = opts.font_size {
         config.font.size = size;
     }
+    Ok(config)
+}
+
+/// Abre abas e splits pedidos e espera a saída dos comandos.
+fn populate_app(app: &mut AppState, opts: &SnapshotOptions) -> Result<()> {
+    if opts.overlay == Some(SnapshotOverlay::Inspector) {
+        // Liga antes de rodar o comando, para gravar a saída dele.
+        app.toggle_inspector();
+    }
+    if let Some(dir) = &opts.plugins {
+        let state =
+            std::env::temp_dir().join(format!("code-terminal-snapshot-{}", std::process::id()));
+        let loaded = app.enable_plugins(dir, &state);
+        tracing::info!(loaded, dir = %dir.display(), "Snapshot plugins");
+    }
+    for command in &opts.tabs {
+        app.open_tab_running("sh", &["-c".to_string(), command.clone()])?;
+    }
+    for (direction, command) in &opts.splits {
+        let args = vec!["-c".to_string(), command.clone()];
+        app.split_active_pane_running(*direction, "sh", &args)?;
+    }
+    pump_output(app, opts.wait);
+    app.refresh_sidebar(true);
+    wait_sidebar_memory(app);
+    Ok(())
+}
+
+/// A memória das tabs é medida em segundo plano: espera a primeira medição
+/// para o print já mostrar o número.
+fn wait_sidebar_memory(app: &mut AppState) {
+    let memory_until = Instant::now() + Duration::from_millis(800);
+    while cfg!(target_os = "linux")
+        && app.config.sidebar.show_memory
+        && Instant::now() < memory_until
+        && app
+            .sidebar_info()
+            .iter()
+            .any(|info| info.memory_kb.is_none())
+    {
+        std::thread::sleep(Duration::from_millis(20));
+        app.refresh_sidebar(true);
+    }
+}
+
+/// Aplica aviso, hover, overlay e opções de ajustes antes de desenhar.
+fn apply_view_options(app: &mut AppState, opts: &SnapshotOptions, cell: (f32, f32)) {
+    apply_sidebar_options(app, opts);
+    if opts.notice {
+        if let Some(pane) = app.active_tab().map(|tab| tab.focused_pane()) {
+            app.notify_pane(pane, "build", "done");
+        }
+    }
+    if let Some((x, y)) = opts.hover {
+        let layout = GridLayout::below_tab_bar(cell.0, cell.1).with_left_inset(app.sidebar_width());
+        let hover = crate::ui::window::hover_at(app, &layout, opts.height as f32, x, y);
+        app.set_hover(hover);
+    }
+    open_overlay(app, opts.overlay);
+    if let Some(section) = opts.section {
+        app.settings_click(crate::app::SettingsClick::Section(section));
+    }
+    for key in &opts.settings_keys {
+        app.handle_settings_key(key.clone());
+    }
+}
+
+/// CPU e tempo de parede médios por quadro de animação.
+fn measure_per_frame(
+    opts: &SnapshotOptions,
+    app: &AppState,
+    gpu: &mut GpuState,
+) -> Option<(Duration, Duration)> {
+    (opts.frames > 0).then(|| {
+        // Como a janela faz a cada quadro da animação: monta e desenha.
+        let (cpu0, wall0) = (process_cpu(), Instant::now());
+        for _ in 0..opts.frames {
+            let (under, over) =
+                compose_frame(app, gpu, opts.width as f32, opts.height as f32, true);
+            let _ = gpu.render_layers(Some(&under), Some(&over));
+        }
+        let cpu = process_cpu().saturating_sub(cpu0) / opts.frames;
+        (cpu, wall0.elapsed() / opts.frames)
+    })
+}
+
+/// Memória privada antes, após 10 e após todos os ciclos de abrir/fechar ajustes.
+fn measure_settings_memory(
+    opts: &SnapshotOptions,
+    app: &mut AppState,
+    gpu: &mut GpuState,
+) -> Option<(u64, u64, u64)> {
+    (opts.settings_cycles > 0).then(|| {
+        let cycle = |app: &mut AppState, gpu: &mut GpuState, i: u32| {
+            app.show_settings();
+            app.settings_click(crate::app::SettingsClick::Section(i as usize % 5));
+            let _ = compose_frame(app, gpu, opts.width as f32, opts.height as f32, true);
+            app.hide_settings();
+            let _ = compose_frame(app, gpu, opts.width as f32, opts.height as f32, true);
+        };
+        let before = private_kb();
+        for i in 0..10 {
+            cycle(app, gpu, i);
+        }
+        let after_10 = private_kb();
+        for i in 10..opts.settings_cycles.max(10) {
+            cycle(app, gpu, i);
+        }
+        (before, after_10, private_kb())
+    })
+}
+
+/// Executa o snapshot e grava o PNG.
+pub fn run(opts: &SnapshotOptions) -> Result<SnapshotReport> {
+    let config = snapshot_config(opts)?;
 
     crate::renderer::text::preload_fonts();
     let started = Instant::now();
@@ -480,58 +595,8 @@ pub fn run(opts: &SnapshotOptions) -> Result<SnapshotReport> {
     let mut app = AppState::with_command(config, cols, rows, &program, &args)?;
     app.desktop_notifications = false;
     app.set_cell_pixel_size(cell_width, cell_height);
-    if opts.overlay == Some(SnapshotOverlay::Inspector) {
-        // Liga antes de rodar o comando, para gravar a saída dele.
-        app.toggle_inspector();
-    }
-    if let Some(dir) = &opts.plugins {
-        let state =
-            std::env::temp_dir().join(format!("code-terminal-snapshot-{}", std::process::id()));
-        let loaded = app.enable_plugins(dir, &state);
-        tracing::info!(loaded, dir = %dir.display(), "Snapshot plugins");
-    }
-    for command in &opts.tabs {
-        app.open_tab_running("sh", &["-c".to_string(), command.clone()])?;
-    }
-    for (direction, command) in &opts.splits {
-        let args = vec!["-c".to_string(), command.clone()];
-        app.split_active_pane_running(*direction, "sh", &args)?;
-    }
-    pump_output(&mut app, opts.wait);
-    app.refresh_sidebar(true);
-    // A memória das tabs é medida em segundo plano: espera a primeira medição
-    // para o print já mostrar o número.
-    let memory_until = Instant::now() + Duration::from_millis(800);
-    while cfg!(target_os = "linux")
-        && app.config.sidebar.show_memory
-        && Instant::now() < memory_until
-        && app
-            .sidebar_info()
-            .iter()
-            .any(|info| info.memory_kb.is_none())
-    {
-        std::thread::sleep(Duration::from_millis(20));
-        app.refresh_sidebar(true);
-    }
-    apply_sidebar_options(&mut app, opts);
-    if opts.notice {
-        if let Some(pane) = app.active_tab().map(|tab| tab.focused_pane()) {
-            app.notify_pane(pane, "build", "done");
-        }
-    }
-    if let Some((x, y)) = opts.hover {
-        let layout =
-            GridLayout::below_tab_bar(cell_width, cell_height).with_left_inset(app.sidebar_width());
-        let hover = crate::ui::window::hover_at(&app, &layout, opts.height as f32, x, y);
-        app.set_hover(hover);
-    }
-    open_overlay(&mut app, opts.overlay);
-    if let Some(section) = opts.section {
-        app.settings_click(crate::app::SettingsClick::Section(section));
-    }
-    for key in &opts.settings_keys {
-        app.handle_settings_key(key.clone());
-    }
+    populate_app(&mut app, opts)?;
+    apply_view_options(&mut app, opts, (cell_width, cell_height));
     let output_time = output_started.elapsed();
 
     let render_started = Instant::now();
@@ -540,36 +605,8 @@ pub fn run(opts: &SnapshotOptions) -> Result<SnapshotReport> {
     image
         .save(&opts.output)
         .with_context(|| format!("failed to write {:?}", opts.output))?;
-    let per_frame = (opts.frames > 0).then(|| {
-        // Como a janela faz a cada quadro da animação: monta e desenha.
-        let (cpu0, wall0) = (process_cpu(), Instant::now());
-        for _ in 0..opts.frames {
-            let (under, over) =
-                compose_frame(&app, &mut gpu, opts.width as f32, opts.height as f32, true);
-            let _ = gpu.render_layers(Some(&under), Some(&over));
-        }
-        let cpu = process_cpu().saturating_sub(cpu0) / opts.frames;
-        (cpu, wall0.elapsed() / opts.frames)
-    });
-
-    let settings_memory = (opts.settings_cycles > 0).then(|| {
-        let cycle = |app: &mut AppState, gpu: &mut GpuState, i: u32| {
-            app.show_settings();
-            app.settings_click(crate::app::SettingsClick::Section(i as usize % 5));
-            let _ = compose_frame(app, gpu, opts.width as f32, opts.height as f32, true);
-            app.hide_settings();
-            let _ = compose_frame(app, gpu, opts.width as f32, opts.height as f32, true);
-        };
-        let before = private_kb();
-        for i in 0..10 {
-            cycle(&mut app, &mut gpu, i);
-        }
-        let after_10 = private_kb();
-        for i in 10..opts.settings_cycles.max(10) {
-            cycle(&mut app, &mut gpu, i);
-        }
-        (before, after_10, private_kb())
-    });
+    let per_frame = measure_per_frame(opts, &app, &mut gpu);
+    let settings_memory = measure_settings_memory(opts, &mut app, &mut gpu);
 
     Ok(SnapshotReport {
         gpu: gpu_time,

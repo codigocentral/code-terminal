@@ -131,11 +131,24 @@ impl AppState {
     /// ao modo servidor a partir de outro diretório). Diretório inexistente
     /// é ignorado.
     pub fn new_in(cols: u16, rows: u16, cwd: Option<&std::path::Path>) -> Result<Self> {
+        Self::new_launch(cols, rows, cwd, None)
+    }
+
+    /// Como [`AppState::new_in`], com a primeira tab rodando `command`
+    /// (`code-terminal -e htop`) no lugar do shell. Comando vazio é ignorado.
+    pub fn new_launch(
+        cols: u16,
+        rows: u16,
+        cwd: Option<&std::path::Path>,
+        command: Option<&[String]>,
+    ) -> Result<Self> {
         let config = Config::load().unwrap_or_default();
         let cwd = cwd.filter(|dir| dir.is_dir());
-        let (pane, buffer) = spawn_pane(&config, cols, rows, None, cwd)?;
+        let command = command.and_then(crate::app::launch::split_command);
+        let title = command.map_or("bash", |(program, _)| program);
+        let (pane, buffer) = spawn_pane(&config, cols, rows, command, cwd)?;
         Ok(Self::with_first_buffer(
-            config, buffer, pane, "bash", cols, rows,
+            config, buffer, pane, title, cols, rows,
         ))
     }
 

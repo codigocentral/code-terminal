@@ -276,49 +276,10 @@ impl TabManager {
     /// grupo sobe para o grupo de cima; ciclo vira tab solta), tabs de um
     /// grupo logo depois da de cima e "recolhido" só em quem tem tabs dentro.
     pub fn normalize_groups(&mut self) {
-        let len = self.tabs.len();
-        for i in 0..len {
-            let me = self.tabs[i].id;
-            let mut parent = self.tabs[i].parent;
-            for _ in 0..len {
-                let Some(p) = parent else { break };
-                if p == me {
-                    parent = None;
-                    break;
-                }
-                match self.tab_index_of(p).map(|pi| self.tabs[pi].parent) {
-                    None => {
-                        parent = None;
-                        break;
-                    }
-                    Some(None) => break,
-                    Some(Some(grand)) => parent = Some(grand),
-                }
-            }
-            let nested = parent
-                .and_then(|p| self.tab_index_of(p))
-                .is_some_and(|pi| self.tabs[pi].parent.is_some());
-            self.tabs[i].parent = if nested { None } else { parent };
-        }
+        self.flatten_parents();
 
         let active = self.tabs.get(self.active_tab_index).map(|tab| tab.id);
-        let mut rest: Vec<Option<Tab>> = self.tabs.drain(..).map(Some).collect();
-        let mut ordered = Vec::with_capacity(len);
-        for i in 0..rest.len() {
-            if !rest[i].as_ref().is_some_and(|tab| tab.parent.is_none()) {
-                continue;
-            }
-            let Some(top) = rest[i].take() else { continue };
-            let top_id = top.id;
-            ordered.push(top);
-            for slot in rest.iter_mut() {
-                if slot.as_ref().is_some_and(|tab| tab.parent == Some(top_id)) {
-                    ordered.extend(slot.take());
-                }
-            }
-        }
-        ordered.extend(rest.into_iter().flatten());
-        self.tabs = ordered;
+        self.order_by_group();
 
         for i in 0..self.tabs.len() {
             if self.child_count(i) == 0 {
@@ -327,6 +288,63 @@ impl TabManager {
         }
         if let Some(index) = active.and_then(|id| self.tab_index_of(id)) {
             self.active_tab_index = index;
+        }
+    }
+
+    /// Pai válido de cada tab: existente, de cima e fora de ciclos.
+    fn flatten_parents(&mut self) {
+        let len = self.tabs.len();
+        for i in 0..len {
+            let parent = self.top_level_parent(i, len);
+            let nested = parent
+                .and_then(|p| self.tab_index_of(p))
+                .is_some_and(|pi| self.tabs[pi].parent.is_some());
+            self.tabs[i].parent = if nested { None } else { parent };
+        }
+    }
+
+    /// Sobe a cadeia de pais da tab `i` (no máximo `len` passos): grupo dentro
+    /// de grupo sobe para o de cima; pai ausente ou ciclo vira `None`.
+    fn top_level_parent(&self, i: usize, len: usize) -> Option<TabId> {
+        let me = self.tabs[i].id;
+        let mut parent = self.tabs[i].parent;
+        for _ in 0..len {
+            let p = parent?;
+            if p == me {
+                return None;
+            }
+            match self.tab_index_of(p).map(|pi| self.tabs[pi].parent) {
+                None => return None,
+                Some(None) => return parent,
+                Some(Some(grand)) => parent = Some(grand),
+            }
+        }
+        parent
+    }
+
+    /// Cada tab de cima seguida das suas de dentro; o resto vai ao final.
+    fn order_by_group(&mut self) {
+        let mut rest: Vec<Option<Tab>> = self.tabs.drain(..).map(Some).collect();
+        let mut ordered = Vec::with_capacity(rest.len());
+        for i in 0..rest.len() {
+            if rest[i].as_ref().is_none_or(|tab| tab.parent.is_some()) {
+                continue;
+            }
+            let Some(top) = rest[i].take() else { continue };
+            let top_id = top.id;
+            ordered.push(top);
+            take_children(&mut rest, top_id, &mut ordered);
+        }
+        ordered.extend(rest.into_iter().flatten());
+        self.tabs = ordered;
+    }
+}
+
+/// Move para `ordered` as tabs de `rest` cujo pai é `top_id`.
+fn take_children(rest: &mut [Option<Tab>], top_id: TabId, ordered: &mut Vec<Tab>) {
+    for slot in rest.iter_mut() {
+        if slot.as_ref().is_some_and(|tab| tab.parent == Some(top_id)) {
+            ordered.extend(slot.take());
         }
     }
 }

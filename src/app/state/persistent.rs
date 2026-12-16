@@ -559,23 +559,7 @@ impl AppState {
     ) -> Result<usize> {
         #[cfg(unix)]
         {
-            let sessions = crate::multiplexer::app_client::list_app_sessions();
-            let mut candidates: Vec<(crate::multiplexer::SessionInfo, PersistentTabMeta)> =
-                sessions
-                    .into_iter()
-                    // Soltas agora, ou de antes do reboot ("dormant").
-                    .filter(|info| matches!(info.state.as_str(), "detached" | "dormant"))
-                    .filter(|info| info.app.as_ref().is_some_and(|app| !app.kill_on_detach))
-                    .map(|info| {
-                        let meta = info
-                            .app
-                            .as_ref()
-                            .and_then(|app| PersistentTabMeta::parse(&app.meta))
-                            .unwrap_or_default();
-                        (info, meta)
-                    })
-                    .filter(|(info, meta)| wanted(info, meta))
-                    .collect();
+            let mut candidates = collect_candidates(&wanted);
             candidates.sort_by_key(|(_, meta)| meta.order);
             let alive: std::collections::HashSet<String> = candidates
                 .iter()
@@ -591,51 +575,8 @@ impl AppState {
                 .filter(|(info, _)| info.state == "dormant")
                 .map(|(info, _)| (info.name.clone(), info.working_dir.clone()))
                 .collect();
-            let mut plans: Vec<TabPlan> = Vec::new();
-            for (info, meta) in &candidates {
-                let lead = if meta.tab.is_empty() || !alive.contains(&meta.tab) {
-                    info.name.clone()
-                } else {
-                    meta.tab.clone()
-                };
-                if let Some(plan) = plans.iter_mut().find(|plan| plan.lead == lead) {
-                    if info.name == lead {
-                        plan.snapshot = meta.snapshot.clone();
-                    }
-                    plan.sessions.push(info.name.clone());
-                    continue;
-                }
-                plans.push(TabPlan {
-                    lead: lead.clone(),
-                    parent: meta.parent.clone(),
-                    snapshot: (info.name == lead).then(|| meta.snapshot.clone()).flatten(),
-                    sessions: vec![info.name.clone()],
-                    dormant_cwd: dormant.get(&lead).cloned(),
-                });
-            }
-            let mut restored = 0;
-            let mut placed: Vec<(String, TabId)> = Vec::new();
-            for plan in plans {
-                match self.attach_tab(&plan) {
-                    Ok(id) => {
-                        restored += 1;
-                        if let Some(parent) = plan
-                            .parent
-                            .as_ref()
-                            .and_then(|parent| placed.iter().find(|(lead, _)| lead == parent))
-                            .map(|(_, id)| *id)
-                        {
-                            let child = self.tab_manager.tab_index_of(id);
-                            let parent = self.tab_manager.tab_index_of(parent);
-                            if let (Some(child), Some(parent)) = (child, parent) {
-                                self.tab_manager.nest_tab(child, parent);
-                            }
-                        }
-                        placed.push((plan.lead.clone(), id));
-                    }
-                    Err(e) => tracing::warn!(session = %plan.lead, error = %e, "Failed to attach"),
-                }
-            }
+            let plans = build_tab_plans(&candidates, &alive, &dormant);
+            let restored = self.attach_plans(plans);
             if restored > 0 {
                 let (cols, rows) = self.terminal_size;
                 self.resize(cols, rows)?;
@@ -648,6 +589,42 @@ impl AppState {
         {
             let _ = wanted;
             Ok(0)
+        }
+    }
+
+    /// Anexa cada plano e aninha a tab sob a tab-pai, se ela já voltou.
+    #[cfg(unix)]
+    fn attach_plans(&mut self, plans: Vec<TabPlan>) -> usize {
+        let mut restored = 0;
+        let mut placed: Vec<(String, TabId)> = Vec::new();
+        for plan in plans {
+            match self.attach_tab(&plan) {
+                Ok(id) => {
+                    restored += 1;
+                    self.nest_under_placed_parent(&plan, id, &placed);
+                    placed.push((plan.lead.clone(), id));
+                }
+                Err(e) => tracing::warn!(session = %plan.lead, error = %e, "Failed to attach"),
+            }
+        }
+        restored
+    }
+
+    /// Aninha a tab `id` sob a tab-pai do plano, quando ela já foi anexada.
+    #[cfg(unix)]
+    fn nest_under_placed_parent(&mut self, plan: &TabPlan, id: TabId, placed: &[(String, TabId)]) {
+        let Some(parent) = plan
+            .parent
+            .as_ref()
+            .and_then(|parent| placed.iter().find(|(lead, _)| lead == parent))
+            .map(|(_, id)| *id)
+        else {
+            return;
+        };
+        let child = self.tab_manager.tab_index_of(id);
+        let parent = self.tab_manager.tab_index_of(parent);
+        if let (Some(child), Some(parent)) = (child, parent) {
+            self.tab_manager.nest_tab(child, parent);
         }
     }
 
@@ -716,6 +693,70 @@ struct TabPlan {
     sessions: Vec<String>,
     /// Diretório de uma aba de antes do reboot.
     dormant_cwd: Option<String>,
+}
+
+/// Sessões soltas (ou de antes do reboot) que `wanted` aceita, com o meta de cada uma.
+#[cfg(unix)]
+fn collect_candidates(
+    wanted: &impl Fn(&crate::multiplexer::SessionInfo, &PersistentTabMeta) -> bool,
+) -> Vec<(crate::multiplexer::SessionInfo, PersistentTabMeta)> {
+    crate::multiplexer::app_client::list_app_sessions()
+        .into_iter()
+        // Soltas agora, ou de antes do reboot ("dormant").
+        .filter(|info| matches!(info.state.as_str(), "detached" | "dormant"))
+        .filter(|info| info.app.as_ref().is_some_and(|app| !app.kill_on_detach))
+        .map(|info| {
+            let meta = info
+                .app
+                .as_ref()
+                .and_then(|app| PersistentTabMeta::parse(&app.meta))
+                .unwrap_or_default();
+            (info, meta)
+        })
+        .filter(|(info, meta)| wanted(info, meta))
+        .collect()
+}
+
+/// Sessão que lidera a tab: a do meta, ou a própria se a líder sumiu.
+#[cfg(unix)]
+fn lead_of(
+    info: &crate::multiplexer::SessionInfo,
+    meta: &PersistentTabMeta,
+    alive: &std::collections::HashSet<String>,
+) -> String {
+    if meta.tab.is_empty() || !alive.contains(&meta.tab) {
+        info.name.clone()
+    } else {
+        meta.tab.clone()
+    }
+}
+
+/// Agrupa as sessões em planos de tab, na ordem dos candidatos.
+#[cfg(unix)]
+fn build_tab_plans(
+    candidates: &[(crate::multiplexer::SessionInfo, PersistentTabMeta)],
+    alive: &std::collections::HashSet<String>,
+    dormant: &std::collections::HashMap<String, String>,
+) -> Vec<TabPlan> {
+    let mut plans: Vec<TabPlan> = Vec::new();
+    for (info, meta) in candidates {
+        let lead = lead_of(info, meta, alive);
+        if let Some(plan) = plans.iter_mut().find(|plan| plan.lead == lead) {
+            if info.name == lead {
+                plan.snapshot = meta.snapshot.clone();
+            }
+            plan.sessions.push(info.name.clone());
+            continue;
+        }
+        plans.push(TabPlan {
+            lead: lead.clone(),
+            parent: meta.parent.clone(),
+            snapshot: (info.name == lead).then(|| meta.snapshot.clone()).flatten(),
+            sessions: vec![info.name.clone()],
+            dormant_cwd: dormant.get(&lead).cloned(),
+        });
+    }
+    plans
 }
 
 #[cfg(test)]

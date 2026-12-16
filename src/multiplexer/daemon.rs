@@ -563,6 +563,48 @@ impl DaemonState {
             .collect()
     }
 
+    /// Chamado quando a sessão acaba: se não foi o desligamento, sai do disco.
+    fn end_hook(&self) -> impl FnOnce(&AppSession) + Send + 'static {
+        let store = self.store.clone();
+        let shutting_down = Arc::clone(&self.shutting_down);
+        let wake = Arc::clone(&self.wake);
+        move |ended: &AppSession| {
+            // Encerrada de verdade (não pelo desligamento): sai do disco.
+            if !shutting_down.load(Ordering::SeqCst) {
+                if let Some(store) = &store {
+                    store.remove(&ended.name);
+                }
+            }
+            wake.notify_all();
+        }
+    }
+
+    /// Liga a sessão nova ao histórico (se revivida) e ao gravador, e a inicia.
+    fn start_new_session(
+        &self,
+        new: crate::multiplexer::app_session::NewAppSession,
+        revived: Option<&TabRecord>,
+        on_end: impl FnOnce(&AppSession) + Send + 'static,
+    ) -> std::io::Result<SharedAppSession> {
+        {
+            let mut session = new.session().lock();
+            if let Some(record) = revived {
+                let history = self
+                    .store
+                    .as_ref()
+                    .and_then(|store| store.read_log(&record.name).ok())
+                    .unwrap_or_default();
+                session.revive_from(record, &history);
+            }
+            if self.store.is_some() {
+                session.set_saver(Arc::clone(&self.saver));
+            }
+        }
+        let started = new.start(on_end)?;
+        AppSession::schedule_prefill(&started);
+        Ok(started)
+    }
+
     /// Acha ou cria a sessão de um `OpenStream`. Devolve a sessão e a
     /// resposta para o cliente.
     #[allow(clippy::too_many_arguments)]
@@ -613,63 +655,52 @@ impl DaemonState {
             .map(|index| self.dormant.remove(index));
         let mut spec = spec;
         if let Some(record) = &revived {
-            let dir = record
-                .agent
-                .as_ref()
-                .and_then(|agent| agent.cwd.clone())
-                .filter(|dir| Path::new(dir).is_dir())
-                .unwrap_or_else(|| record.cwd.clone());
-            if Path::new(&dir).is_dir() {
-                spec.cwd = Some(dir);
-            }
+            revived_cwd(record, &mut spec);
         }
         let scrollback = self.config.terminal.scrollback_limit;
-        let store = self.store.clone();
-        let shutting_down = Arc::clone(&self.shutting_down);
-        let wake = Arc::clone(&self.wake);
-        let on_end = move |ended: &AppSession| {
-            // Encerrada de verdade (não pelo desligamento): sai do disco.
-            if !shutting_down.load(Ordering::SeqCst) {
-                if let Some(store) = &store {
-                    store.remove(&ended.name);
-                }
-            }
-            wake.notify_all();
+        let on_end = self.end_hook();
+        let Some(raw) = build_app_session(key, &spec, master, seed, size, scrollback) else {
+            return Err(fail(
+                ErrorCode::InvalidMessage,
+                "adopting a tab needs its PTY descriptor".into(),
+            ));
         };
-        let new = match (spec.adopt_pid, master) {
-            (Some(_), Some(fd)) => AppSession::adopt(key, fd, &spec, seed, size, scrollback),
-            (Some(_), None) => {
-                return Err(fail(
-                    ErrorCode::InvalidMessage,
-                    "adopting a tab needs its PTY descriptor".into(),
-                ))
-            }
-            (None, _) => AppSession::spawn(key, &spec, size, scrollback),
-        }
-        .and_then(|new| {
-            {
-                let mut session = new.session().lock();
-                if let Some(record) = &revived {
-                    let history = self
-                        .store
-                        .as_ref()
-                        .and_then(|store| store.read_log(&record.name).ok())
-                        .unwrap_or_default();
-                    session.revive_from(record, &history);
-                }
-                if self.store.is_some() {
-                    session.set_saver(Arc::clone(&self.saver));
-                }
-            }
-            let started = new.start(on_end)?;
-            AppSession::schedule_prefill(&started);
-            Ok(started)
-        })
-        .map_err(|e| fail(ErrorCode::ServerError, e.to_string()))?;
+        let new = raw
+            .and_then(|new| self.start_new_session(new, revived.as_ref(), on_end))
+            .map_err(|e| fail(ErrorCode::ServerError, e.to_string()))?;
         self.apps.push(std::sync::Arc::clone(&new));
         self.had_sessions = true;
         let reply = opened(&new, true);
         Ok((new, reply))
+    }
+}
+
+/// Aba de antes do reboot: o diretório dela (o do agente, se havia um e existe).
+fn revived_cwd(record: &TabRecord, spec: &mut StreamCreate) {
+    let dir = record
+        .agent
+        .as_ref()
+        .and_then(|agent| agent.cwd.clone())
+        .filter(|dir| Path::new(dir).is_dir())
+        .unwrap_or_else(|| record.cwd.clone());
+    if Path::new(&dir).is_dir() {
+        spec.cwd = Some(dir);
+    }
+}
+
+/// Adota o PTY recebido ou cria um novo. `None`: adoção sem o descritor do PTY.
+fn build_app_session(
+    key: &str,
+    spec: &StreamCreate,
+    master: Option<OwnedFd>,
+    seed: &[u8],
+    size: (u16, u16),
+    scrollback: usize,
+) -> Option<std::io::Result<crate::multiplexer::app_session::NewAppSession>> {
+    match (spec.adopt_pid, master) {
+        (Some(_), Some(fd)) => Some(AppSession::adopt(key, fd, spec, seed, size, scrollback)),
+        (Some(_), None) => None,
+        (None, _) => Some(AppSession::spawn(key, spec, size, scrollback)),
     }
 }
 
@@ -975,6 +1006,51 @@ fn pump_loop(
     }
 }
 
+/// Próxima linha da conexão: a primeira já lida, depois as do `reader`.
+/// `None`: a conexão acabou.
+fn next_line(pending: &mut Option<String>, reader: &mut impl BufRead) -> Option<String> {
+    if let Some(line) = pending.take() {
+        return Some(line);
+    }
+    let mut line = String::new();
+    match reader.read_line(&mut line) {
+        Ok(0) | Err(_) => None,
+        Ok(_) => Some(line),
+    }
+}
+
+/// Decodifica uma linha. `None`: o cliente mandou `Quit`.
+fn decode_request(line: &str) -> Option<Message> {
+    match Message::decode(line.trim_end()) {
+        Ok(Message {
+            msg_type: MessageType::Quit,
+            ..
+        }) => None,
+        Ok(msg) => Some(msg),
+        Err(e) => Some(Message::error(0, ErrorCode::InvalidMessage, e.to_string())),
+    }
+}
+
+/// Trata a mensagem e envia as respostas. `false`: falhou ao enviar.
+fn reply_to(
+    state: &Mutex<DaemonState>,
+    client: u64,
+    writer: &Writer,
+    me: &mut ClientState,
+    msg: Message,
+) -> bool {
+    // Trata e responde sob o mesmo lock: a tela do attach chega antes de
+    // qualquer saída nova que a thread dos PTYs mande.
+    let mut guard = state.lock();
+    let replies = match msg.msg_type {
+        MessageType::Error { .. } => vec![msg],
+        _ => guard.handle(client, writer, me, msg),
+    };
+    let delivered = replies.iter().all(|reply| send(writer, reply));
+    drop(guard);
+    delivered
+}
+
 fn serve_connection(state: &Mutex<DaemonState>, stream: UnixStream) {
     let client = {
         let mut state = state.lock();
@@ -992,27 +1068,12 @@ fn serve_connection(state: &Mutex<DaemonState>, stream: UnixStream) {
     let writer: Writer = Arc::new(Mutex::new(MuxConnection::Unix(write_half)));
     let mut me = ClientState::default();
     let mut pending = Some(first);
-    loop {
-        let line = match pending.take() {
-            Some(line) => line,
-            None => {
-                let mut line = String::new();
-                match reader.read_line(&mut line) {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => line,
-                }
-            }
-        };
+    while let Some(line) = next_line(&mut pending, &mut reader) {
         if line.trim().is_empty() {
             continue;
         }
-        let msg = match Message::decode(line.trim_end()) {
-            Ok(Message {
-                msg_type: MessageType::Quit,
-                ..
-            }) => break,
-            Ok(msg) => msg,
-            Err(e) => Message::error(0, ErrorCode::InvalidMessage, e.to_string()),
+        let Some(msg) = decode_request(&line) else {
+            break;
         };
         if let MessageType::OpenStream {
             session,
@@ -1037,16 +1098,7 @@ fn serve_connection(state: &Mutex<DaemonState>, stream: UnixStream) {
             );
             return;
         }
-        // Trata e responde sob o mesmo lock: a tela do attach chega antes de
-        // qualquer saída nova que a thread dos PTYs mande.
-        let mut guard = state.lock();
-        let replies = match msg.msg_type {
-            MessageType::Error { .. } => vec![msg],
-            _ => guard.handle(client, &writer, &mut me, msg),
-        };
-        let delivered = replies.iter().all(|reply| send(&writer, reply));
-        drop(guard);
-        if !delivered {
+        if !reply_to(state, client, &writer, &mut me, msg) {
             break;
         }
     }
