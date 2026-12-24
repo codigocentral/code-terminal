@@ -180,7 +180,7 @@ footer div{display:flex;flex-wrap:wrap;gap:0 24px;font-size:16px}footer a{min-he
  .lat{width:100%;top:60px;transform:translateX(-102%);visibility:hidden;transition:transform .3s cubic-bezier(.3,0,.1,1),visibility 0s .3s;border:0}.lat.on{transform:none;visibility:visible;transition:transform .3s cubic-bezier(.3,0,.1,1)}.lat>.marca{display:none}
  .abas a{padding:12px 18px}footer a{min-width:44px}.fora{grid-template-columns:1.3fr 1fr}.fora a{min-height:44px}
  .ini{grid-template-columns:minmax(0,1fr);min-height:calc(100svh - var(--dock) - var(--aviso) - 66px);align-items:end}
- .ini .tx{padding:max(12px,min(64vw,262px,100svh - 570px - var(--aviso))) 0 18px}.ini h1{font-size:clamp(33px,9.7vw,46px)}.ini p{font-size:17px;margin-top:16px}.baixa{margin-top:20px;width:100%;justify-content:space-between;font-size:17px;padding:0 18px}.ini .outros{margin-top:8px;font-size:15px}
+ .ini .tx{padding:max(12px,min(64vw,262px,100svh - 570px - var(--aviso))) 0 18px}.ini h1{font-size:clamp(33px,9.7vw,46px)}.ini p{font-size:17px;margin-top:16px}.baixa{margin-top:20px;width:100%;justify-content:space-between;font-size:17px;line-height:1.3;white-space:normal;padding:0 18px}.ini .outros{margin-top:8px;font-size:15px}
  .bl .le{font-size:17px}
  .jan{box-shadow:7px 7px 0 var(--f3);margin-right:7px}.jb button span{display:none}.jb button{padding:0 12px}
  .jc{grid-template-columns:minmax(0,1fr);height:auto}.jt{border:0}.jt button{min-height:50px;padding:8px 14px;display:flex;justify-content:space-between;align-items:center}.arv{height:400px}.pn pre{font-size:14px;padding:10px}.letra .pn pre{font-size:18px}
