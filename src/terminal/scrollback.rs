@@ -365,24 +365,13 @@ impl CompactScrollback {
         let cutoff = self.access_count.saturating_sub(self.limit as u64 / 2);
 
         for i in 0..self.lines.len().saturating_sub(10) {
-            if let Some(&last_acc) = self.last_access.get(i) {
-                if last_acc < cutoff {
-                    // Linha antiga, podemos tornála mais compacta se possível
-                    // Por exemplo, convertendo para RLE se aplicável
-                    if let CompactLine::Full(cells) = &self.lines[i] {
-                        if should_use_rle_full(cells) {
-                            let old_size = estimate_line_size(&self.lines[i]);
-                            let new_line = CompactLine::Rle(encode_rle_compact(cells));
-                            let new_size = estimate_line_size(&new_line);
-
-                            if new_size < old_size {
-                                self.estimated_size =
-                                    self.estimated_size.saturating_sub(old_size - new_size);
-                                self.lines[i] = new_line;
-                            }
-                        }
-                    }
-                }
+            let is_old = self.last_access.get(i).is_some_and(|&last| last < cutoff);
+            if !is_old {
+                continue;
+            }
+            if let Some((compact, saved)) = compact_if_smaller(&self.lines[i]) {
+                self.estimated_size = self.estimated_size.saturating_sub(saved);
+                self.lines[i] = compact;
             }
         }
     }
@@ -505,6 +494,19 @@ fn should_use_rle(cells: &[Cell]) -> bool {
 
     // RLE vale a pena se há runs de pelo menos RLE_THRESHOLD
     max_run >= RLE_THRESHOLD
+}
+
+/// Versão RLE da linha e quantos bytes ela economiza, se ficar menor.
+fn compact_if_smaller(line: &CompactLine) -> Option<(CompactLine, usize)> {
+    let CompactLine::Full(cells) = line else {
+        return None;
+    };
+    if !should_use_rle_full(cells) {
+        return None;
+    }
+    let compact = CompactLine::Rle(encode_rle_compact(cells));
+    let saved = estimate_line_size(line).checked_sub(estimate_line_size(&compact))?;
+    (saved > 0).then_some((compact, saved))
 }
 
 /// Verifica se RLE é vantajoso para células compactas

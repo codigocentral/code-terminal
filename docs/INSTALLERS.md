@@ -54,6 +54,35 @@ registro, atalho e `PATH`, renderiza uma sessao e desinstala. Ate
 21/11/2026 o instalador era um `.msi` pelo WiX (dotnet); foi trocado por NSIS
 para nao exigir o .NET na VM.
 
+### winget
+
+Os manifestos do pacote `CodigoCentral.CodeTerminal` ficam em
+`packaging/winget/manifests/c/CodigoCentral/CodeTerminal/<versao>/` (formato
+1.6.0: `version`, `installer` e `defaultLocale`). O instalador e o `setup.exe`
+NSIS da release publica do GitHub; o winget o roda com `/S`, por usuario.
+
+A cada release:
+
+1. Copie a pasta da versao anterior para a nova e troque `PackageVersion`
+   nos tres arquivos, `InstallerUrl`, `ReleaseDate`, `DisplayVersion` e
+   `ReleaseNotesUrl`.
+2. Ponha em `InstallerSha256` o hash do `setup.exe` da release, em
+   maiusculas (esta no `SHA256SUMS.txt` da release).
+3. Valide: no Windows, `winget validate --manifest <pasta>` e
+   `winget install --manifest <pasta>` (precisa de
+   `winget settings --enable LocalManifestFiles`); sem Windows, valide os YAML
+   contra os schemas `https://aka.ms/winget-manifest.<tipo>.1.6.0.schema.json`.
+4. Envie para o repositorio `microsoft/winget-pkgs` com
+   `wingetcreate submit` ou um PR com a pasta em `manifests/c/CodigoCentral/CodeTerminal/<versao>/`.
+   Quem submete precisa de uma conta do GitHub; o `wingetcreate` pede um
+   token com o escopo `public_repo`. Depois do merge, o pacote aparece em
+   `winget install CodigoCentral.CodeTerminal` em algumas horas.
+
+Para as versoes seguintes, `wingetcreate update CodigoCentral.CodeTerminal
+--version <x.y.z> --urls <url do setup.exe> --submit` faz os passos 1, 2 e 4.
+O `setup.exe` ainda nao tem assinatura Authenticode: a validacao do
+winget-pkgs pode acusar o SmartScreen e pedir revisao manual.
+
 ### Microsoft Store
 
 Depois de reativar a conta, reserve o nome **Code Terminal** e copie os três
@@ -105,7 +134,7 @@ Atualizacao correta:
 
 - O nome do pacote Debian e sempre `code-terminal`.
 - A versao vem de `Cargo.toml`.
-- Instalar `code-terminal_0.1.3_amd64.deb` sobre `0.1.2` atualiza o mesmo pacote.
+- Instalar `code-terminal_0.1.4_amd64.deb` sobre `0.1.3` atualiza o mesmo pacote.
 - Nao mude o nome do pacote se quiser manter upgrades pelo gerenciador de pacotes.
 
 Se a distribuicao nao usar `.deb`, use o `.tar.gz` gerado e instale manualmente

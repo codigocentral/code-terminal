@@ -634,6 +634,16 @@ fn main() -> Result<()> {
     window_manager.set_event_proxy(event_proxy.clone());
     let output_pending = install_output_waker(event_proxy.clone());
     install_api_bridge(event_proxy.clone());
+    // Lê a escolha do disco antes de cada checagem: vale sem reiniciar.
+    code_terminal::update::start_background_checks(
+        || {
+            Config::load()
+                .unwrap_or_default()
+                .updates
+                .check_automatically
+        },
+        code_terminal::terminal::pty::request_redraw,
+    );
     let _server_guard = if wants_server {
         Some(start_server(event_proxy.clone())?)
     } else {
@@ -699,7 +709,13 @@ fn main() -> Result<()> {
             }
             WindowEventMsg::PtyOutput => {
                 output_pending.store(false, Ordering::Release);
+                tracing::debug!("PtyOutput recebido: drenando os PTYs");
                 for (_, window) in window_manager.windows_mut() {
+                    // O grid não espera o quadro: se o compositor segurar o
+                    // `RedrawRequested`, o que foi digitado já está nele.
+                    if let Some(app) = window.app_state.as_mut() {
+                        app.drain_pty_output();
+                    }
                     window.winit_window.request_redraw();
                 }
             }
@@ -1049,6 +1065,16 @@ fn main() -> Result<()> {
                             app.commit_tab_rename();
                         }
                     }
+                    // Faixa de versão nova: abre o diálogo ou dispensa.
+                    if pressed && left {
+                        if let Some(click) = window.overlay_hits.update_notice_click(x, y) {
+                            if let Some(app) = window.app_state.as_mut() {
+                                click_update_notice(app, click);
+                            }
+                            overlay_press.pressed(true);
+                            break 'click;
+                        }
+                    }
                     // Configurações: seções e botões Salvar/Cancelar ficam fora
                     // da lista de opções.
                     if pressed && left {
@@ -1204,6 +1230,7 @@ fn main() -> Result<()> {
                     }
                 }
                 WindowEvent::RedrawRequested => {
+                    tracing::debug!("RedrawRequested: desenhando o quadro");
                     redraw = false;
                     if let Some(ref mut app) = window.app_state {
                         // Todas as tabs: as de fundo também enchem o canal do PTY.
@@ -1445,6 +1472,20 @@ fn handle_key_input(
                 }
             }
             Key::Named(NamedKey::Escape) => app.close_tab_menu(),
+            _ => {}
+        }
+        return KeyOutcome::Handled;
+    }
+
+    // Versão nova: Enter abre a página da release, Esc deixa para depois.
+    if app.update_dialog().is_some() {
+        match &key_event.logical_key {
+            Key::Named(NamedKey::Enter) => {
+                if let Some(page) = app.accept_update() {
+                    app.open_in_system_browser(&page);
+                }
+            }
+            Key::Named(NamedKey::Escape) => app.dismiss_update(),
             _ => {}
         }
         return KeyOutcome::Handled;
@@ -1904,6 +1945,7 @@ fn run_palette_input(
         PaletteAction::AiExplain => app.ai_explain_output(),
         PaletteAction::AiSuggest => app.ai_open_suggest(),
         PaletteAction::OpenBrowser => app.open_browser_window(),
+        PaletteAction::CheckForUpdates => app.check_for_updates(),
         PaletteAction::NewPersistentTab => match app.open_persistent_tab() {
             Ok(name) => tracing::info!(session = %name, "Persistent tab opened"),
             Err(e) => {
@@ -1973,6 +2015,17 @@ fn apply_overlay_mouse(
         OverlayMouse::Activate(_, _) => {}
     }
     Some(KeyOutcome::Handled)
+}
+
+fn click_update_notice(app: &mut AppState, click: overlay_hits::UpdateNoticeClick) {
+    match click {
+        overlay_hits::UpdateNoticeClick::Open => {
+            if let Some(release) = code_terminal::update::notice() {
+                app.show_update_dialog(release);
+            }
+        }
+        overlay_hits::UpdateNoticeClick::Dismiss => app.dismiss_update(),
+    }
 }
 
 fn browse_quick_connect_key(app: &mut AppState) {

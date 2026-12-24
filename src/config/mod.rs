@@ -69,6 +69,27 @@ pub struct Config {
     /// Modo servidor (`code-terminal --server`)
     #[serde(default)]
     pub server: ServerSettings,
+
+    /// Aviso de versão nova
+    #[serde(default)]
+    pub updates: UpdateSettings,
+}
+
+/// Aviso de versão nova.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateSettings {
+    /// Consultar a release mais recente ao abrir e a cada 6 h. Desligado, só
+    /// a paleta ("Verificar atualizações") consulta.
+    #[serde(default = "default_true")]
+    pub check_automatically: bool,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            check_automatically: true,
+        }
+    }
 }
 
 /// Modo servidor.

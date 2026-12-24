@@ -27,6 +27,7 @@ pub mod ssh;
 pub mod terminal;
 pub mod types;
 pub mod ui;
+pub mod update;
 pub mod utils;
 
 /// Executáveis falsos para os testes (sem a corrida do ETXTBSY).

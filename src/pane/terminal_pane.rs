@@ -306,6 +306,78 @@ impl TerminalPane {
             _ => false,
         }
     }
+
+    /// Trata uma tecla: atalho do painel ou bytes para o PTY
+    fn process_key(
+        &mut self,
+        event: &InputEvent,
+        key_code: Option<KeyCode>,
+        modifiers: KeyModifiers,
+    ) -> PaneResult<bool> {
+        // Primeiro tenta processar teclas especiais
+        if let Some(key) = key_code {
+            if self.process_special_key(key, modifiers) {
+                return Ok(true);
+            }
+        }
+
+        // Envia para o PTY se estiver ativo e não em modo cópia
+        if self.state == PaneState::Active && !self.copy_mode {
+            if let Some(data) = self.input_event_to_bytes(event) {
+                self.send_to_pty(&data)?;
+                self.mark_dirty();
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Trata um evento de mouse: seleção, rolagem ou envio ao PTY
+    fn process_mouse(
+        &mut self,
+        event: &InputEvent,
+        kind: &MouseEventKind,
+        position: (u16, u16),
+    ) -> PaneResult<bool> {
+        // Processa eventos de mouse
+        match kind {
+            MouseEventKind::Click(MouseButton::Left) => {
+                if self.copy_mode {
+                    // Inicia seleção no modo cópia
+                    self.selection_start = Some(position);
+                    self.set_selection(position, position);
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                if self.copy_mode {
+                    if let Some(start) = self.selection_start {
+                        self.set_selection(start, position);
+                        self.selection_start = None;
+                    }
+                }
+            }
+            MouseEventKind::ScrollUp => {
+                self.scroll_up(3);
+                return Ok(true);
+            }
+            MouseEventKind::ScrollDown => {
+                self.scroll_down(3);
+                return Ok(true);
+            }
+            _ => {}
+        }
+
+        // Envia para o PTY se tiver mouse tracking habilitado
+        if let Some(seq) = self.input_event_to_bytes(event) {
+            self.send_to_pty(&seq)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
 }
 
 impl PaneContent for TerminalPane {
@@ -374,64 +446,8 @@ impl PaneContent for TerminalPane {
                 key_code,
                 modifiers,
                 ..
-            } => {
-                // Primeiro tenta processar teclas especiais
-                if let Some(key) = key_code {
-                    if self.process_special_key(*key, *modifiers) {
-                        return Ok(true);
-                    }
-                }
-
-                // Envia para o PTY se estiver ativo e não em modo cópia
-                if self.state == PaneState::Active && !self.copy_mode {
-                    if let Some(data) = self.input_event_to_bytes(event) {
-                        self.send_to_pty(&data)?;
-                        self.mark_dirty();
-                        Ok(true)
-                    } else {
-                        Ok(false)
-                    }
-                } else {
-                    Ok(false)
-                }
-            }
-            InputEvent::Mouse { kind, position, .. } => {
-                // Processa eventos de mouse
-                match kind {
-                    MouseEventKind::Click(MouseButton::Left) => {
-                        if self.copy_mode {
-                            // Inicia seleção no modo cópia
-                            self.selection_start = Some(*position);
-                            self.set_selection(*position, *position);
-                        }
-                    }
-                    MouseEventKind::Up(MouseButton::Left) => {
-                        if self.copy_mode {
-                            if let Some(start) = self.selection_start {
-                                self.set_selection(start, *position);
-                                self.selection_start = None;
-                            }
-                        }
-                    }
-                    MouseEventKind::ScrollUp => {
-                        self.scroll_up(3);
-                        return Ok(true);
-                    }
-                    MouseEventKind::ScrollDown => {
-                        self.scroll_down(3);
-                        return Ok(true);
-                    }
-                    _ => {}
-                }
-
-                // Envia para o PTY se tiver mouse tracking habilitado
-                if let Some(seq) = self.input_event_to_bytes(event) {
-                    self.send_to_pty(&seq)?;
-                    Ok(true)
-                } else {
-                    Ok(false)
-                }
-            }
+            } => self.process_key(event, *key_code, *modifiers),
+            InputEvent::Mouse { kind, position, .. } => self.process_mouse(event, kind, *position),
             InputEvent::Resize { cols, rows } => {
                 self.resize(*cols, *rows)?;
                 Ok(true)

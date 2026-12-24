@@ -128,6 +128,17 @@ fn next_tab_id(tabs: &[TabInfo]) -> u64 {
     tabs.iter().map(|tab| tab.id + 1).max().unwrap_or(0)
 }
 
+/// Recusa um índice de tab que não existe.
+fn ensure_tab_exists(tabs: &[TabInfo], index: usize) -> Result<(), RpcError> {
+    if index < tabs.len() {
+        return Ok(());
+    }
+    Err(RpcError::invalid_params(format!(
+        "Invalid tab index: {}",
+        index
+    )))
+}
+
 /// Próximo ID de sessão livre (`session-N`), sem repetir um ID existente.
 fn next_session_id(sessions: &[SessionInfo]) -> String {
     let mut n = sessions.len();
@@ -333,12 +344,7 @@ async fn register_tab_commands(handler: &RpcHandler, state: Arc<RemoteState>) {
                     })? as usize;
 
                 let tabs = state.tabs.read().await;
-                if index >= tabs.len() {
-                    return Err(RpcError::invalid_params(format!(
-                        "Invalid tab index: {}",
-                        index
-                    )));
-                }
+                ensure_tab_exists(&tabs, index)?;
 
                 Ok(serde_json::to_value(&tabs[index]).unwrap())
             }
@@ -388,12 +394,7 @@ async fn register_tab_commands(handler: &RpcHandler, state: Arc<RemoteState>) {
                     as usize;
 
                 let mut tabs = state.tabs.write().await;
-                if index >= tabs.len() {
-                    return Err(RpcError::invalid_params(format!(
-                        "Invalid tab index: {}",
-                        index
-                    )));
-                }
+                ensure_tab_exists(&tabs, index)?;
                 tabs.remove(index);
 
                 // Reindex remaining tabs
@@ -424,12 +425,7 @@ async fn register_tab_commands(handler: &RpcHandler, state: Arc<RemoteState>) {
                     as usize;
 
                 let mut tabs = state.tabs.write().await;
-                if index >= tabs.len() {
-                    return Err(RpcError::invalid_params(format!(
-                        "Invalid tab index: {}",
-                        index
-                    )));
-                }
+                ensure_tab_exists(&tabs, index)?;
 
                 // Deactivate all, activate target
                 for (i, tab) in tabs.iter_mut().enumerate() {
@@ -458,12 +454,7 @@ async fn register_tab_commands(handler: &RpcHandler, state: Arc<RemoteState>) {
                     .ok_or_else(|| RpcError::invalid_params("Missing 'title' parameter"))?;
 
                 let mut tabs = state.tabs.write().await;
-                if index >= tabs.len() {
-                    return Err(RpcError::invalid_params(format!(
-                        "Invalid tab index: {}",
-                        index
-                    )));
-                }
+                ensure_tab_exists(&tabs, index)?;
 
                 tabs[index].title = title.to_string();
                 Ok(serde_json::json!(null))
@@ -484,12 +475,7 @@ async fn register_tab_commands(handler: &RpcHandler, state: Arc<RemoteState>) {
                     as usize;
 
                 let mut tabs = state.tabs.write().await;
-                if index >= tabs.len() {
-                    return Err(RpcError::invalid_params(format!(
-                        "Invalid tab index: {}",
-                        index
-                    )));
-                }
+                ensure_tab_exists(&tabs, index)?;
 
                 let new_index = tabs.len();
                 let original_title = tabs[index].title.clone();

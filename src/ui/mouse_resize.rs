@@ -93,63 +93,22 @@ impl MouseResizeHandler {
                     continue;
                 }
 
-                // Verifica se são adjacentes horizontalmente (split horizontal - divide altura)
-                let h_adjacent = self.are_horizontally_adjacent(&pane1.rect, &pane2.rect);
-                // Verifica se são adjacentes verticalmente (split vertical - divide largura)
-                let v_adjacent = self.are_vertically_adjacent(&pane1.rect, &pane2.rect);
-
-                if h_adjacent {
-                    // Borda horizontal entre pane1 (acima) e pane2 (abaixo)
-                    let border_y = pane1.rect.y + pane1.rect.height;
-                    let min_x = pane1.rect.x.max(pane2.rect.x);
-                    let max_x =
-                        (pane1.rect.x + pane1.rect.width).min(pane2.rect.x + pane2.rect.width);
-
-                    if x >= min_x
-                        && x < max_x
-                        && y >= border_y.saturating_sub(RESIZE_ZONE_WIDTH)
-                        && y < border_y + RESIZE_ZONE_WIDTH
-                    {
-                        // Determina qual pane é primário (acima)
-                        let (primary, secondary) = if pane1.rect.y < pane2.rect.y {
-                            (*id1, *id2)
-                        } else {
-                            (*id2, *id1)
-                        };
-
-                        return ResizeInfo {
-                            resize_type: ResizeType::Horizontal,
-                            primary_pane: Some(primary),
-                            secondary_pane: Some(secondary),
-                        };
-                    }
+                // Adjacentes horizontalmente (split horizontal - divide altura)
+                if self.are_horizontally_adjacent(&pane1.rect, &pane2.rect)
+                    && is_on_horizontal_border(&pane1.rect, &pane2.rect, x, y)
+                {
+                    // O pane primário é o de cima
+                    let pane1_first = pane1.rect.y < pane2.rect.y;
+                    return resize_between(ResizeType::Horizontal, *id1, *id2, pane1_first);
                 }
 
-                if v_adjacent {
-                    // Borda vertical entre pane1 (esquerda) e pane2 (direita)
-                    let border_x = pane1.rect.x + pane1.rect.width;
-                    let min_y = pane1.rect.y.max(pane2.rect.y);
-                    let max_y =
-                        (pane1.rect.y + pane1.rect.height).min(pane2.rect.y + pane2.rect.height);
-
-                    if y >= min_y
-                        && y < max_y
-                        && x >= border_x.saturating_sub(RESIZE_ZONE_WIDTH)
-                        && x < border_x + RESIZE_ZONE_WIDTH
-                    {
-                        // Determina qual pane é primário (esquerda)
-                        let (primary, secondary) = if pane1.rect.x < pane2.rect.x {
-                            (*id1, *id2)
-                        } else {
-                            (*id2, *id1)
-                        };
-
-                        return ResizeInfo {
-                            resize_type: ResizeType::Vertical,
-                            primary_pane: Some(primary),
-                            secondary_pane: Some(secondary),
-                        };
-                    }
+                // Adjacentes verticalmente (split vertical - divide largura)
+                if self.are_vertically_adjacent(&pane1.rect, &pane2.rect)
+                    && is_on_vertical_border(&pane1.rect, &pane2.rect, x, y)
+                {
+                    // O pane primário é o da esquerda
+                    let pane1_first = pane1.rect.x < pane2.rect.x;
+                    return resize_between(ResizeType::Vertical, *id1, *id2, pane1_first);
                 }
             }
         }
@@ -358,6 +317,43 @@ pub fn to_winit_cursor(resize_type: ResizeType) -> winit::window::CursorIcon {
         ResizeType::Horizontal => winit::window::CursorIcon::NsResize,
         ResizeType::Vertical => winit::window::CursorIcon::EwResize,
         ResizeType::None => winit::window::CursorIcon::Default,
+    }
+}
+
+/// O ponto está na borda entre `top` (acima) e `bottom` (abaixo)?
+fn is_on_horizontal_border(top: &Rect, bottom: &Rect, x: u32, y: u32) -> bool {
+    let border_y = top.y + top.height;
+    let min_x = top.x.max(bottom.x);
+    let max_x = (top.x + top.width).min(bottom.x + bottom.width);
+    x >= min_x
+        && x < max_x
+        && y >= border_y.saturating_sub(RESIZE_ZONE_WIDTH)
+        && y < border_y + RESIZE_ZONE_WIDTH
+}
+
+/// O ponto está na borda entre `left` (esquerda) e `right` (direita)?
+fn is_on_vertical_border(left: &Rect, right: &Rect, x: u32, y: u32) -> bool {
+    let border_x = left.x + left.width;
+    let min_y = left.y.max(right.y);
+    let max_y = (left.y + left.height).min(right.y + right.height);
+    y >= min_y
+        && y < max_y
+        && x >= border_x.saturating_sub(RESIZE_ZONE_WIDTH)
+        && x < border_x + RESIZE_ZONE_WIDTH
+}
+
+/// Redimensionamento entre dois panes; `id1_first` diz se o primeiro é o primário.
+fn resize_between(
+    resize_type: ResizeType,
+    id1: PaneId,
+    id2: PaneId,
+    id1_first: bool,
+) -> ResizeInfo {
+    let (primary, secondary) = if id1_first { (id1, id2) } else { (id2, id1) };
+    ResizeInfo {
+        resize_type,
+        primary_pane: Some(primary),
+        secondary_pane: Some(secondary),
     }
 }
 

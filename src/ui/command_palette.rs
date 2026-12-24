@@ -33,6 +33,7 @@ pub enum PaletteCommand {
     /// Abre a lista de temas, com prévia ao vivo.
     ChooseTheme,
     ToggleTheme,
+    CheckForUpdates,
     /// Um tema da lista de "Choose Theme…" (índice em [`THEMES`]).
     SetTheme(usize),
     /// Aplica a cor digitada em hex (cor da tab, #24).
@@ -204,6 +205,12 @@ pub static PALETTE_ITEMS: &[PaletteItem] = &[
     ),
     PaletteItem::cmd(PaletteCommand::ToggleTheme, Text::CmdToggleTheme, "")
         .with_keywords("next theme tema"),
+    PaletteItem::cmd(
+        PaletteCommand::CheckForUpdates,
+        Text::CmdCheckForUpdates,
+        "",
+    )
+    .with_keywords("update upgrade version atualizar atualizacoes versão versao"),
     PaletteItem::cmd(PaletteCommand::Quit, Text::CmdQuit, "Alt+F4"),
 ];
 
@@ -478,6 +485,7 @@ pub fn execute_palette_command(command: PaletteCommand) -> PaletteAction {
         PaletteCommand::OpenSettings => PaletteAction::OpenSettings,
         PaletteCommand::ChooseTheme => PaletteAction::ChooseTheme,
         PaletteCommand::ToggleTheme => PaletteAction::ToggleTheme,
+        PaletteCommand::CheckForUpdates => PaletteAction::CheckForUpdates,
         // A prévia já aplicou o tema; o AppState só grava (ver
         // `AppState::handle_command_palette_key`).
         PaletteCommand::SetTheme(_) | PaletteCommand::ApplyHexColor => PaletteAction::None,
@@ -522,6 +530,7 @@ pub enum PaletteAction {
     OpenSettings,
     ChooseTheme,
     ToggleTheme,
+    CheckForUpdates,
     Quit,
     None,
 }

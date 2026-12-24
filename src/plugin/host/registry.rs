@@ -65,9 +65,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "write",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     match read_string_lossy(&caller, &memory, ptr, len) {
                         Some(text) => push_command(&caller, HostCommand::Write(text), len),
@@ -88,9 +87,8 @@ impl HostFunctionRegistry {
                  buf_ptr: i32,
                  buf_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     let Some(text) = bridge::pop_input() else {
                         return 0;
@@ -108,9 +106,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_buffer_size",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, out_ptr: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     let (a, b) = bridge::with_view(|v| (v.cols, v.rows));
                     write_i32_pair(&mut caller, &memory, out_ptr, a.into(), b.into())
@@ -146,9 +143,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_cursor_position",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, out_ptr: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     let (a, b) = bridge::with_view(|v| (v.cursor_col, v.cursor_row));
                     write_i32_pair(&mut caller, &memory, out_ptr, a.into(), b.into())
@@ -194,9 +190,8 @@ impl HostFunctionRegistry {
                  end_row: i32,
                  out_ptr: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     let Some(region) = BufferRegion::new(start_col, start_row, end_col, end_row)
                     else {
@@ -227,9 +222,8 @@ impl HostFunctionRegistry {
                  ptr: i32,
                  len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     let (Ok(col), Ok(row)) = (u16::try_from(col), u16::try_from(row)) else {
                         return -1;
@@ -294,9 +288,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "send_key_event",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     // Mandar texto ao shell é poder de digitar pelo usuário.
                     if !caller.data().has_permission(Permission::Pty) {
@@ -324,9 +317,8 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     let selection = bridge::with_view(|v| v.selection.clone());
                     write_truncated(&mut caller, &memory, out_ptr, out_len, selection.as_bytes())
@@ -342,16 +334,14 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "set_selection",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data =
-                        match read_memory_caller(&caller, &memory, ptr as usize, len as usize) {
-                            Ok(d) => d,
-                            Err(_) => return -1,
-                        };
+                    let Ok(data) = read_memory_caller(&caller, &memory, ptr as usize, len as usize)
+                    else {
+                        return -1;
+                    };
 
                     // Placeholder - definiria a seleção
                     let _selection = String::from_utf8_lossy(&data);
@@ -379,16 +369,14 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "log_trace",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data =
-                        match read_memory_caller(&caller, &memory, ptr as usize, len as usize) {
-                            Ok(d) => d,
-                            Err(_) => return -1,
-                        };
+                    let Ok(data) = read_memory_caller(&caller, &memory, ptr as usize, len as usize)
+                    else {
+                        return -1;
+                    };
 
                     let msg = String::from_utf8_lossy(&data);
                     trace!(target: "plugin", "{}", msg);
@@ -405,16 +393,14 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "log_debug",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data =
-                        match read_memory_caller(&caller, &memory, ptr as usize, len as usize) {
-                            Ok(d) => d,
-                            Err(_) => return -1,
-                        };
+                    let Ok(data) = read_memory_caller(&caller, &memory, ptr as usize, len as usize)
+                    else {
+                        return -1;
+                    };
 
                     let msg = String::from_utf8_lossy(&data);
                     debug!(target: "plugin", "{}", msg);
@@ -431,16 +417,14 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "log_info",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data =
-                        match read_memory_caller(&caller, &memory, ptr as usize, len as usize) {
-                            Ok(d) => d,
-                            Err(_) => return -1,
-                        };
+                    let Ok(data) = read_memory_caller(&caller, &memory, ptr as usize, len as usize)
+                    else {
+                        return -1;
+                    };
 
                     let msg = String::from_utf8_lossy(&data);
                     info!(target: "plugin", "{}", msg);
@@ -457,16 +441,14 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "log_warn",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data =
-                        match read_memory_caller(&caller, &memory, ptr as usize, len as usize) {
-                            Ok(d) => d,
-                            Err(_) => return -1,
-                        };
+                    let Ok(data) = read_memory_caller(&caller, &memory, ptr as usize, len as usize)
+                    else {
+                        return -1;
+                    };
 
                     let msg = String::from_utf8_lossy(&data);
                     warn!(target: "plugin", "{}", msg);
@@ -483,16 +465,14 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "log_error",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data =
-                        match read_memory_caller(&caller, &memory, ptr as usize, len as usize) {
-                            Ok(d) => d,
-                            Err(_) => return -1,
-                        };
+                    let Ok(data) = read_memory_caller(&caller, &memory, ptr as usize, len as usize)
+                    else {
+                        return -1;
+                    };
 
                     let msg = String::from_utf8_lossy(&data);
                     error!(target: "plugin", "{}", msg);
@@ -515,29 +495,23 @@ impl HostFunctionRegistry {
                  metadata_ptr: i32,
                  metadata_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let msg_data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        msg_ptr as usize,
-                        msg_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(msg_data) =
+                        read_memory_caller(&caller, &memory, msg_ptr as usize, msg_len as usize)
+                    else {
+                        return -1;
                     };
 
-                    let metadata_data = match read_memory_caller(
+                    let Ok(metadata_data) = read_memory_caller(
                         &caller,
                         &memory,
                         metadata_ptr as usize,
                         metadata_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    ) else {
+                        return -1;
                     };
 
                     let msg = String::from_utf8_lossy(&msg_data);
@@ -616,20 +590,15 @@ impl HostFunctionRegistry {
                  val_ptr: i32,
                  val_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
                     // Lê a chave
-                    let key_data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        key_ptr as usize,
-                        key_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(key_data) =
+                        read_memory_caller(&caller, &memory, key_ptr as usize, key_len as usize)
+                    else {
+                        return -1;
                     };
 
                     let key = String::from_utf8_lossy(&key_data);
@@ -664,9 +633,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_theme",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
                     let theme = b"default";
@@ -696,9 +664,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_plugin_config",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, ptr: i32, len: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
                     // Retorna configuração do store
@@ -799,19 +766,14 @@ impl HostFunctionRegistry {
                  data_ptr: i32,
                  data_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        data_ptr as usize,
-                        data_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(data) =
+                        read_memory_caller(&caller, &memory, data_ptr as usize, data_len as usize)
+                    else {
+                        return -1;
                     };
 
                     let event_data = String::from_utf8_lossy(&data);
@@ -837,19 +799,14 @@ impl HostFunctionRegistry {
                  name_len: i32,
                  handler_id: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        name_ptr as usize,
-                        name_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(data) =
+                        read_memory_caller(&caller, &memory, name_ptr as usize, name_len as usize)
+                    else {
+                        return -1;
                     };
 
                     let name = String::from_utf8_lossy(&data);
@@ -877,19 +834,14 @@ impl HostFunctionRegistry {
                  name_ptr: i32,
                  name_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        name_ptr as usize,
-                        name_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(data) =
+                        read_memory_caller(&caller, &memory, name_ptr as usize, name_len as usize)
+                    else {
+                        return -1;
                     };
 
                     let name = String::from_utf8_lossy(&data);
@@ -913,19 +865,14 @@ impl HostFunctionRegistry {
                  name_ptr: i32,
                  name_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        name_ptr as usize,
-                        name_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(data) =
+                        read_memory_caller(&caller, &memory, name_ptr as usize, name_len as usize)
+                    else {
+                        return -1;
                     };
 
                     let name = String::from_utf8_lossy(&data);
@@ -1039,9 +986,8 @@ impl HostFunctionRegistry {
                  msg_ptr: i32,
                  msg_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     match read_string_lossy(&caller, &memory, msg_ptr, msg_len) {
                         Some(message) => {
@@ -1069,29 +1015,23 @@ impl HostFunctionRegistry {
                  msg_ptr: i32,
                  msg_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let title_data = match read_memory_caller(
+                    let Ok(title_data) = read_memory_caller(
                         &caller,
                         &memory,
                         title_ptr as usize,
                         title_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    ) else {
+                        return -1;
                     };
 
-                    let msg_data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        msg_ptr as usize,
-                        msg_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(msg_data) =
+                        read_memory_caller(&caller, &memory, msg_ptr as usize, msg_len as usize)
+                    else {
+                        return -1;
                     };
 
                     let title = String::from_utf8_lossy(&title_data);
@@ -1118,29 +1058,23 @@ impl HostFunctionRegistry {
                  msg_ptr: i32,
                  msg_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let title_data = match read_memory_caller(
+                    let Ok(title_data) = read_memory_caller(
                         &caller,
                         &memory,
                         title_ptr as usize,
                         title_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    ) else {
+                        return -1;
                     };
 
-                    let msg_data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        msg_ptr as usize,
-                        msg_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(msg_data) =
+                        read_memory_caller(&caller, &memory, msg_ptr as usize, msg_len as usize)
+                    else {
+                        return -1;
                     };
 
                     let title = String::from_utf8_lossy(&title_data);
@@ -1173,39 +1107,32 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let title_data = match read_memory_caller(
+                    let Ok(title_data) = read_memory_caller(
                         &caller,
                         &memory,
                         title_ptr as usize,
                         title_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    ) else {
+                        return -1;
                     };
 
-                    let msg_data = match read_memory_caller(
-                        &caller,
-                        &memory,
-                        msg_ptr as usize,
-                        msg_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    let Ok(msg_data) =
+                        read_memory_caller(&caller, &memory, msg_ptr as usize, msg_len as usize)
+                    else {
+                        return -1;
                     };
 
-                    let default_data = match read_memory_caller(
+                    let Ok(default_data) = read_memory_caller(
                         &caller,
                         &memory,
                         default_ptr as usize,
                         default_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    ) else {
+                        return -1;
                     };
 
                     let title = String::from_utf8_lossy(&title_data);
@@ -1250,9 +1177,8 @@ impl HostFunctionRegistry {
                  msg_ptr: i32,
                  msg_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     match read_string_lossy(&caller, &memory, msg_ptr, msg_len) {
                         Some(text) => push_command(&caller, HostCommand::Status(text), 0),
@@ -1360,9 +1286,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_window_position",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, out_ptr: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
                     // Posição padrão (0, 0)
@@ -1388,9 +1313,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_window_size",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, out_ptr: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
                     // Tamanho padrão (800x600)
@@ -1419,9 +1343,8 @@ impl HostFunctionRegistry {
                  title_ptr: i32,
                  title_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
                     match read_string_lossy(&caller, &memory, title_ptr, title_len) {
                         Some(text) => push_command(&caller, HostCommand::SetTitle(text), 0),
@@ -1442,9 +1365,8 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_mouse_position",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, out_ptr: i32| -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
                     // Posição padrão (0, 0)
@@ -1475,19 +1397,17 @@ impl HostFunctionRegistry {
                  items_ptr: i32,
                  items_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data = match read_memory_caller(
+                    let Ok(data) = read_memory_caller(
                         &caller,
                         &memory,
                         items_ptr as usize,
                         items_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    ) else {
+                        return -1;
                     };
 
                     let items = String::from_utf8_lossy(&data);
@@ -1512,19 +1432,17 @@ impl HostFunctionRegistry {
                  label_ptr: i32,
                  label_len: i32|
                  -> i32 {
-                    let memory = match caller.get_export("memory") {
-                        Some(wasmtime::Extern::Memory(m)) => m,
-                        _ => return -1,
+                    let Some(memory) = guest_memory(&mut caller) else {
+                        return -1;
                     };
 
-                    let data = match read_memory_caller(
+                    let Ok(data) = read_memory_caller(
                         &caller,
                         &memory,
                         label_ptr as usize,
                         label_len as usize,
-                    ) {
-                        Ok(d) => d,
-                        Err(_) => return -1,
+                    ) else {
+                        return -1;
                     };
 
                     let label = String::from_utf8_lossy(&data);
@@ -1570,13 +1488,6 @@ impl HostFunctionRegistry {
             ($name:literal, $err:expr) => {
                 PluginError::init_failed("host", format!("Failed to register {}: {}", $name, $err))
             };
-        }
-
-        fn memory(caller: &mut wasmtime::Caller<'_, PluginStoreData>) -> Option<wasmtime::Memory> {
-            match caller.get_export("memory") {
-                Some(wasmtime::Extern::Memory(memory)) => Some(memory),
-                _ => None,
-            }
         }
 
         fn read_guest_string(
@@ -1625,7 +1536,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     write_guest_string(
@@ -1645,7 +1556,7 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_api_version",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, out_ptr: i32| -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     let version =
@@ -1684,7 +1595,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     let Some(name) = read_guest_string(&caller, &memory, name_ptr, name_len) else {
@@ -1723,7 +1634,7 @@ impl HostFunctionRegistry {
                 HOST_MODULE_NAME,
                 "get_memory_usage",
                 |mut caller: wasmtime::Caller<'_, PluginStoreData>, out_ptr: i32| -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     let usage = [0i64.to_le_bytes(), 0i64.to_le_bytes()].concat();
@@ -1752,7 +1663,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     match hostname::get() {
@@ -1778,7 +1689,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     match dirs::home_dir() {
@@ -1804,7 +1715,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     match dirs::config_dir().map(|path| path.join("codeterm")) {
@@ -1830,7 +1741,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     match dirs::data_dir().map(|path| path.join("codeterm")) {
@@ -1856,7 +1767,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     write_guest_string(
@@ -1881,7 +1792,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     let Some(path) = read_guest_string(&caller, &memory, path_ptr, path_len) else {
@@ -1908,7 +1819,7 @@ impl HostFunctionRegistry {
                  data_ptr: i32,
                  data_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     let Some(path) = read_guest_string(&caller, &memory, path_ptr, path_len) else {
@@ -1936,7 +1847,7 @@ impl HostFunctionRegistry {
                  path_ptr: i32,
                  path_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     let Some(path) = read_guest_string(&caller, &memory, path_ptr, path_len) else {
@@ -1962,7 +1873,7 @@ impl HostFunctionRegistry {
                  out_ptr: i32,
                  out_len: i32|
                  -> i32 {
-                    let Some(memory) = memory(&mut caller) else {
+                    let Some(memory) = guest_memory(&mut caller) else {
                         return -1;
                     };
                     let Some(path) = read_guest_string(&caller, &memory, path_ptr, path_len) else {
@@ -2063,6 +1974,14 @@ impl BufferRegion {
         let rows = self.end_row - self.start_row + 1;
         let cells = (self.end_col - self.start_col).saturating_mul(rows);
         i32::try_from(cells.saturating_mul(4).saturating_add(rows)).unwrap_or(i32::MAX)
+    }
+}
+
+/// Memória exportada pelo plugin, se houver.
+fn guest_memory(caller: &mut wasmtime::Caller<'_, PluginStoreData>) -> Option<wasmtime::Memory> {
+    match caller.get_export("memory") {
+        Some(wasmtime::Extern::Memory(memory)) => Some(memory),
+        _ => None,
     }
 }
 

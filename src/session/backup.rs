@@ -380,23 +380,11 @@ impl BackupManager {
             let entry = entry.map_err(SessionError::Io)?;
             let path = entry.path();
 
-            // Ignora arquivos de metadados (.meta.json)
-            if path.extension().and_then(|e| e.to_str()) == Some("json") {
-                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    if stem.ends_with(".meta") {
-                        continue;
-                    }
-                }
+            if !is_backup_file(&path) {
+                continue;
             }
-
-            if path
-                .extension()
-                .map(|e| e == "json" || e == "gz")
-                .unwrap_or(false)
-            {
-                if let Ok(backup_info) = self.load_backup_info(&path) {
-                    backups.push(backup_info);
-                }
+            if let Ok(backup_info) = self.load_backup_info(&path) {
+                backups.push(backup_info);
             }
         }
 
@@ -757,6 +745,19 @@ fn decompress_data(data: &[u8]) -> SessionResult<String> {
 fn default_backup_dir() -> SessionResult<PathBuf> {
     let home = dirs::home_dir().ok_or(SessionError::HomeNotFound)?;
     Ok(home.join(".config").join("code-terminal").join("backups"))
+}
+
+/// Backup é `.json` ou `.gz`; os metadados (`.meta.json`) ficam de fora.
+fn is_backup_file(path: &Path) -> bool {
+    let is_metadata = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem.ends_with(".meta"));
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some("json") => !is_metadata,
+        Some("gz") => true,
+        _ => false,
+    }
 }
 
 #[cfg(test)]

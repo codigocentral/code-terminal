@@ -232,6 +232,22 @@ texts! {
     ConfirmClose => ("Confirm before closing", "Confirmar antes de fechar"),
     PersistentByDefault => ("New tabs are persistent", "Abas novas j\u{e1} persistentes"),
     NewPersistentTab => ("New persistent tab", "Nova aba persistente"),
+    CheckUpdatesAutomatically => (
+        "Check for updates automatically",
+        "Verificar atualiza\u{e7}\u{f5}es automaticamente"
+    ),
+    CheckingForUpdates => (
+        "Checking for updates\u{2026}",
+        "Verificando atualiza\u{e7}\u{f5}es\u{2026}"
+    ),
+    UpdateCheckFailed => (
+        "Could not check for updates",
+        "N\u{e3}o deu para verificar atualiza\u{e7}\u{f5}es"
+    ),
+    UpdateHint => (
+        "Enter opens the download page \u{b7} Esc later",
+        "Enter abre a p\u{e1}gina de download \u{b7} Esc depois"
+    ),
     Open => ("Open", "Abrir"),
     SshNewConnection => ("New connection\u{2026}", "Nova conex\u{e3}o\u{2026}"),
     SshNoHosts => ("No hosts in ~/.ssh/config", "Nenhum host no ~/.ssh/config"),
@@ -355,6 +371,7 @@ texts! {
     CmdBackgroundSessions => ("Show Background Sessions", "Sess\u{f5}es em segundo plano"),
     CmdQuickConnectSsh => ("Quick Connect SSH", "Conectar via SSH"),
     CmdToggleTheme => ("Toggle Theme", "Pr\u{f3}ximo tema"),
+    CmdCheckForUpdates => ("Check for Updates", "Verificar atualiza\u{e7}\u{f5}es"),
     CmdQuit => ("Quit", "Sair"),
     PalettePlaceholder => ("Type a command...", "Digite um comando..."),
     ThemesPlaceholder => (
@@ -521,6 +538,30 @@ pub fn persistent_failed(opening: bool, error: &str) -> String {
         (Language::PortugueseBr, true) => {
             format!("N\u{e3}o deu para abrir a aba persistente: {error}")
         }
+    }
+}
+
+/// Título do aviso de versão nova.
+pub fn update_available(version: &str) -> String {
+    match language() {
+        Language::English => format!("Code Terminal {version} is available"),
+        Language::PortugueseBr => format!("Code Terminal {version} dispon\u{ed}vel"),
+    }
+}
+
+/// Versão em uso, no diálogo de versão nova.
+pub fn update_current(version: &str) -> String {
+    match language() {
+        Language::English => format!("You are using {version}."),
+        Language::PortugueseBr => format!("Voc\u{ea} est\u{e1} usando a {version}."),
+    }
+}
+
+/// Checagem pedida sem versão nova.
+pub fn up_to_date(version: &str) -> String {
+    match language() {
+        Language::English => format!("Code Terminal {version} is up to date"),
+        Language::PortugueseBr => format!("Code Terminal {version} est\u{e1} atualizado"),
     }
 }
 

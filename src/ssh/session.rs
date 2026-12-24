@@ -777,39 +777,21 @@ impl SessionManager {
             .map_err(|e| SshError::InvalidConfig(format!("Failed to read backup dir: {}", e)))?
             .filter_map(|entry| entry.ok())
             .filter(|entry| {
-                if let Some(name) = entry.file_name().to_str() {
+                entry.file_name().to_str().is_some_and(|name| {
                     name.starts_with(&session_prefix) && name.ends_with(".json")
-                } else {
-                    false
-                }
+                })
             })
             .collect();
 
         // Ordena por data de modificação (mais recente primeiro)
-        backups.sort_by(|a, b| {
-            let a_meta = a.metadata().ok();
-            let b_meta = b.metadata().ok();
-            match (a_meta, b_meta) {
-                (Some(a_m), Some(b_m)) => {
-                    let a_time = a_m.modified().ok();
-                    let b_time = b_m.modified().ok();
-                    match (a_time, b_time) {
-                        (Some(a_t), Some(b_t)) => b_t.cmp(&a_t),
-                        _ => std::cmp::Ordering::Equal,
-                    }
-                }
-                _ => std::cmp::Ordering::Equal,
-            }
-        });
+        backups.sort_by(newest_first);
 
         // Remove backups excedentes
-        if backups.len() > self.config.max_backups {
-            for entry in backups.iter().skip(self.config.max_backups) {
-                if let Err(e) = std::fs::remove_file(entry.path()) {
-                    warn!("Failed to remove old backup: {}", e);
-                } else {
-                    debug!("Removed old backup: {:?}", entry.path());
-                }
+        for entry in backups.iter().skip(self.config.max_backups) {
+            if let Err(e) = std::fs::remove_file(entry.path()) {
+                warn!("Failed to remove old backup: {}", e);
+            } else {
+                debug!("Removed old backup: {:?}", entry.path());
             }
         }
 
@@ -850,21 +832,8 @@ impl SessionManager {
                 .unwrap_or("unknown")
                 .to_string();
 
-            // Extrai session_id do filename (formato: UUID_TIMESTAMP.json)
-            let session_id_str = filename.split('_').next().unwrap_or("");
-            let session_id = if let Ok(uuid) = Uuid::parse_str(session_id_str) {
-                SessionId(uuid)
-            } else {
-                // Tenta carregar do arquivo para obter o ID
-                if let Ok(data) = std::fs::read_to_string(&path) {
-                    if let Ok(persisted) = serde_json::from_str::<PersistedSession>(&data) {
-                        persisted.session.id
-                    } else {
-                        continue;
-                    }
-                } else {
-                    continue;
-                }
+            let Some(session_id) = backup_session_id(&path, &filename) else {
+                continue;
             };
 
             let created_at = metadata
@@ -963,6 +932,27 @@ impl Default for SessionManager {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Ordena arquivos do mais recente para o mais antigo; sem data, mantém a ordem.
+fn newest_first(a: &std::fs::DirEntry, b: &std::fs::DirEntry) -> std::cmp::Ordering {
+    let modified = |entry: &std::fs::DirEntry| entry.metadata().ok()?.modified().ok();
+    match (modified(a), modified(b)) {
+        (Some(a_time), Some(b_time)) => b_time.cmp(&a_time),
+        _ => std::cmp::Ordering::Equal,
+    }
+}
+
+/// ID da sessão de um backup: vem do nome (`UUID_TIMESTAMP.json`) ou, se o nome
+/// não tiver um UUID, do conteúdo do arquivo.
+fn backup_session_id(path: &Path, filename: &str) -> Option<SessionId> {
+    let prefix = filename.split('_').next().unwrap_or("");
+    if let Ok(uuid) = Uuid::parse_str(prefix) {
+        return Some(SessionId(uuid));
+    }
+    let data = std::fs::read_to_string(path).ok()?;
+    let persisted: PersistedSession = serde_json::from_str(&data).ok()?;
+    Some(persisted.session.id)
 }
 
 #[cfg(test)]

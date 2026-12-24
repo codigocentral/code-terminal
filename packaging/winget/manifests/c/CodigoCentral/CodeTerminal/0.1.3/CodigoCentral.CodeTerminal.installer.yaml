@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
+PackageIdentifier: CodigoCentral.CodeTerminal
+PackageVersion: 0.1.3
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Silent: /S
+  SilentWithProgress: /S
+UpgradeBehavior: install
+ReleaseDate: 2026-12-16
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-windows-x64-setup.exe
+  InstallerSha256: 68C4DF516379B5FDECA96EADB5E5E60727EA664A08C12F2B587CE8E8B605F502
+  AppsAndFeaturesEntries:
+  - DisplayName: Code Terminal
+    Publisher: Codigo Central
+    DisplayVersion: 0.1.3
+    ProductCode: CodeTerminal
+ManifestType: installer
+ManifestVersion: 1.6.0

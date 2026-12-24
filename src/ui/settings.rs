@@ -158,6 +158,8 @@ pub enum SettingsField {
     /// Atalho (id de [`EDITABLE_SHORTCUTS`]).
     Shortcut(&'static str),
     Version,
+    /// Consultar sozinho se há versão nova.
+    CheckUpdates,
     Creator,
     Publisher,
     License,
@@ -283,6 +285,7 @@ pub struct SettingsScreen {
     restore_session: bool,
     confirm_close: bool,
     persistent_by_default: bool,
+    check_updates: bool,
     keybindings: KeyBindings,
     /// Busca na lista de atalhos.
     query: String,
@@ -385,6 +388,7 @@ impl SettingsScreen {
             restore_session: config.session.restore,
             confirm_close: config.window.confirm_close_tab,
             persistent_by_default: config.session.persistent_tabs,
+            check_updates: config.updates.check_automatically,
             keybindings: config.keybindings.clone(),
             query: String::new(),
             capturing: None,
@@ -698,6 +702,12 @@ impl SettingsScreen {
                     tr(Text::Version),
                     env!("CARGO_PKG_VERSION").to_string(),
                     RowKind::Info,
+                ),
+                row(
+                    SettingsField::CheckUpdates,
+                    tr(Text::CheckUpdatesAutomatically),
+                    on_off(self.check_updates),
+                    RowKind::Toggle,
                 ),
                 row(
                     SettingsField::Memory,
@@ -1144,6 +1154,7 @@ impl SettingsScreen {
             Some(SettingsField::PersistentByDefault) => {
                 self.persistent_by_default = !self.persistent_by_default;
             }
+            Some(SettingsField::CheckUpdates) => self.check_updates = !self.check_updates,
             _ => {}
         }
         SettingsOutcome::None
@@ -1175,6 +1186,7 @@ impl SettingsScreen {
             || config.session.restore != self.restore_session
             || config.window.confirm_close_tab != self.confirm_close
             || config.session.persistent_tabs != self.persistent_by_default
+            || config.updates.check_automatically != self.check_updates
             || config.window.tab_animation != self.animation
             || config.window.animation_speed != self.speed
             || config.window.follow_reduced_motion != self.follow_reduced_motion
@@ -1202,6 +1214,7 @@ impl SettingsScreen {
             config.session.restore = self.restore_session;
             config.window.confirm_close_tab = self.confirm_close;
             config.session.persistent_tabs = self.persistent_by_default;
+            config.updates.check_automatically = self.check_updates;
             config.window.tab_animation = self.animation;
             config.window.animation_speed = self.speed;
             config.window.follow_reduced_motion = self.follow_reduced_motion;

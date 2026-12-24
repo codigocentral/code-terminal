@@ -76,9 +76,7 @@ impl SshConfigParser {
 
             match directive.to_lowercase().as_str() {
                 "host" => {
-                    if let Some(host) = current_host.take() {
-                        parser.hosts.push(host);
-                    }
+                    parser.hosts.extend(current_host.take());
                     current_host = Some(SshHost::new(value));
                 }
                 "match" => {
@@ -99,9 +97,7 @@ impl SshConfigParser {
             }
         }
 
-        if let Some(host) = current_host {
-            parser.hosts.push(host);
-        }
+        parser.hosts.extend(current_host);
 
         debug!("Parsed {} host(s) from config", parser.hosts.len());
         Ok(parser)
@@ -415,90 +411,64 @@ impl SshConfigParser {
         let mut effective = SshHost::new(hostname);
 
         for host in matching {
-            if let Some(ref val) = host.host_name {
-                effective.host_name = Some(val.clone());
-            }
-            if let Some(ref val) = host.user {
-                effective.user = Some(val.clone());
-            }
-            if let Some(val) = host.port {
-                effective.port = Some(val);
-            }
-            if let Some(ref val) = host.identity_file {
-                effective.identity_file = Some(val.clone());
-            }
-            if let Some(val) = host.forward_agent {
-                effective.forward_agent = Some(val);
-            }
-            if let Some(val) = host.forward_x11 {
-                effective.forward_x11 = Some(val);
-            }
-            if let Some(ref val) = host.strict_host_key_checking {
-                effective.strict_host_key_checking = Some(*val);
-            }
-            if let Some(ref val) = host.user_known_hosts_file {
-                effective.user_known_hosts_file = Some(val.clone());
-            }
-            if let Some(ref val) = host.proxy_jump {
-                effective.proxy_jump = Some(val.clone());
-            }
-            if let Some(ref val) = host.proxy_command {
-                effective.proxy_command = Some(val.clone());
-            }
-            if let Some(val) = host.server_alive_interval {
-                effective.server_alive_interval = Some(val);
-            }
-            if let Some(val) = host.server_alive_count_max {
-                effective.server_alive_count_max = Some(val);
-            }
-            if let Some(val) = host.connection_timeout {
-                effective.connection_timeout = Some(val);
-            }
-            if let Some(val) = host.compression {
-                effective.compression = Some(val);
-            }
-            if let Some(val) = host.tcp_keep_alive {
-                effective.tcp_keep_alive = Some(val);
-            }
-            for fwd in &host.local_forward {
-                effective.local_forward.push(fwd.clone());
-            }
-            for fwd in &host.remote_forward {
-                effective.remote_forward.push(fwd.clone());
-            }
-            for fwd in &host.dynamic_forward {
-                effective.dynamic_forward.push(fwd.clone());
-            }
-            if let Some(val) = host.gateway_ports {
-                effective.gateway_ports = Some(val);
-            }
-            if let Some(val) = host.escape_char {
-                effective.escape_char = Some(val);
-            }
-            if let Some(ref val) = host.log_level {
-                effective.log_level = Some(*val);
-            }
-            if let Some(ref val) = host.preferred_authentications {
-                effective.preferred_authentications = Some(val.clone());
-            }
-            if let Some(val) = host.pub_key_authentication {
-                effective.pub_key_authentication = Some(val);
-            }
-            if let Some(val) = host.password_authentication {
-                effective.password_authentication = Some(val);
-            }
-            if let Some(ref val) = host.host_key_algorithms {
-                effective.host_key_algorithms = Some(val.clone());
-            }
-            if let Some(ref val) = host.kex_algorithms {
-                effective.kex_algorithms = Some(val.clone());
-            }
-            if let Some(ref val) = host.ciphers {
-                effective.ciphers = Some(val.clone());
-            }
-            if let Some(ref val) = host.macs {
-                effective.macs = Some(val.clone());
-            }
+            override_if_set(&mut effective.host_name, &host.host_name);
+            override_if_set(&mut effective.user, &host.user);
+            override_if_set(&mut effective.port, &host.port);
+            override_if_set(&mut effective.identity_file, &host.identity_file);
+            override_if_set(&mut effective.forward_agent, &host.forward_agent);
+            override_if_set(&mut effective.forward_x11, &host.forward_x11);
+            override_if_set(
+                &mut effective.strict_host_key_checking,
+                &host.strict_host_key_checking,
+            );
+            override_if_set(
+                &mut effective.user_known_hosts_file,
+                &host.user_known_hosts_file,
+            );
+            override_if_set(&mut effective.proxy_jump, &host.proxy_jump);
+            override_if_set(&mut effective.proxy_command, &host.proxy_command);
+            override_if_set(
+                &mut effective.server_alive_interval,
+                &host.server_alive_interval,
+            );
+            override_if_set(
+                &mut effective.server_alive_count_max,
+                &host.server_alive_count_max,
+            );
+            override_if_set(&mut effective.connection_timeout, &host.connection_timeout);
+            override_if_set(&mut effective.compression, &host.compression);
+            override_if_set(&mut effective.tcp_keep_alive, &host.tcp_keep_alive);
+            effective
+                .local_forward
+                .extend_from_slice(&host.local_forward);
+            effective
+                .remote_forward
+                .extend_from_slice(&host.remote_forward);
+            effective
+                .dynamic_forward
+                .extend_from_slice(&host.dynamic_forward);
+            override_if_set(&mut effective.gateway_ports, &host.gateway_ports);
+            override_if_set(&mut effective.escape_char, &host.escape_char);
+            override_if_set(&mut effective.log_level, &host.log_level);
+            override_if_set(
+                &mut effective.preferred_authentications,
+                &host.preferred_authentications,
+            );
+            override_if_set(
+                &mut effective.pub_key_authentication,
+                &host.pub_key_authentication,
+            );
+            override_if_set(
+                &mut effective.password_authentication,
+                &host.password_authentication,
+            );
+            override_if_set(
+                &mut effective.host_key_algorithms,
+                &host.host_key_algorithms,
+            );
+            override_if_set(&mut effective.kex_algorithms, &host.kex_algorithms);
+            override_if_set(&mut effective.ciphers, &host.ciphers);
+            override_if_set(&mut effective.macs, &host.macs);
             for (k, v) in &host.extra_options {
                 effective.extra_options.insert(k.clone(), v.clone());
             }
@@ -568,48 +538,46 @@ impl SshConfigParser {
 
         for fwd in &host.local_forward {
             args.push("-L".to_string());
-            let bind = fwd.bind_address.as_deref().unwrap_or("");
-            if bind.is_empty() {
-                args.push(format!(
-                    "{}:{}:{}",
-                    fwd.local_port, fwd.remote_host, fwd.remote_port
-                ));
-            } else {
-                args.push(format!(
-                    "{}:{}:{}:{}",
-                    bind, fwd.local_port, fwd.remote_host, fwd.remote_port
-                ));
-            }
+            args.push(port_forward_arg(fwd));
         }
 
         for fwd in &host.remote_forward {
             args.push("-R".to_string());
-            let bind = fwd.bind_address.as_deref().unwrap_or("");
-            if bind.is_empty() {
-                args.push(format!(
-                    "{}:{}:{}",
-                    fwd.local_port, fwd.remote_host, fwd.remote_port
-                ));
-            } else {
-                args.push(format!(
-                    "{}:{}:{}:{}",
-                    bind, fwd.local_port, fwd.remote_host, fwd.remote_port
-                ));
-            }
+            args.push(port_forward_arg(fwd));
         }
 
         for fwd in &host.dynamic_forward {
             args.push("-D".to_string());
-            if let Some(ref bind) = fwd.bind_address {
-                args.push(format!("{}:{}", bind, fwd.local_port));
-            } else {
-                args.push(fwd.local_port.to_string());
-            }
+            args.push(dynamic_forward_arg(fwd));
         }
 
         args.push(host.effective_host().to_string());
 
         args
+    }
+}
+
+/// Copia o valor do host para a configuração efetiva só quando ele foi definido.
+fn override_if_set<T: Clone>(target: &mut Option<T>, value: &Option<T>) {
+    if value.is_some() {
+        target.clone_from(value);
+    }
+}
+
+/// Argumento de `-L`/`-R`: `[bind:]porta_local:host_remoto:porta_remota`.
+fn port_forward_arg(fwd: &PortForward) -> String {
+    let route = format!("{}:{}:{}", fwd.local_port, fwd.remote_host, fwd.remote_port);
+    match fwd.bind_address.as_deref() {
+        None | Some("") => route,
+        Some(bind) => format!("{}:{}", bind, route),
+    }
+}
+
+/// Argumento de `-D`: `[bind:]porta_local`.
+fn dynamic_forward_arg(fwd: &DynamicForward) -> String {
+    match fwd.bind_address {
+        Some(ref bind) => format!("{}:{}", bind, fwd.local_port),
+        None => fwd.local_port.to_string(),
     }
 }
 

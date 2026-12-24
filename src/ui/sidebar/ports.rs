@@ -311,19 +311,25 @@ impl PortDetector {
 
         for line in output.lines() {
             // Procura por linhas com portas
-            if line.contains("LISTEN") || line.contains("0.0.0.0:") || line.contains("127.0.0.1:") {
-                // Tenta extrair porta
-                for word in line.split_whitespace() {
-                    if let Some(port) = self.extract_port_from_address(word) {
-                        if seen.insert(port) {
-                            ports.push(PortInfo {
-                                port,
-                                protocol: "TCP".to_string(),
-                                process_name: None,
-                                is_listening: true,
-                            });
-                        }
-                    }
+            let has_port = ["LISTEN", "0.0.0.0:", "127.0.0.1:"]
+                .iter()
+                .any(|marker| line.contains(marker));
+            if !has_port {
+                continue;
+            }
+
+            // Tenta extrair porta
+            for port in line
+                .split_whitespace()
+                .filter_map(|word| self.extract_port_from_address(word))
+            {
+                if seen.insert(port) {
+                    ports.push(PortInfo {
+                        port,
+                        protocol: "TCP".to_string(),
+                        process_name: None,
+                        is_listening: true,
+                    });
                 }
             }
         }

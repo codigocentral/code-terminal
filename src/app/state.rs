@@ -53,6 +53,10 @@ pub struct AppState {
     mouse_selection: MouseSelectionHandler,
     /// Aviso rápido na janela ("Copiado", "Não foi possível colar")
     toast: crate::ui::toast::ToastState,
+    /// Versão mostrada no diálogo de atualização aberto.
+    update_dialog: Option<crate::update::Release>,
+    /// Resposta da checagem pedida pela paleta.
+    update_rx: Option<std::sync::mpsc::Receiver<crate::update::CheckOutcome>>,
     /// UI de Quick Connect SSH
     quick_connect_ui: Option<QuickConnectUI>,
     /// O usuário mexeu na seleção da lista do Quick Connect
@@ -205,6 +209,8 @@ impl AppState {
             clipboard,
             mouse_selection: MouseSelectionHandler::new(),
             toast: crate::ui::toast::ToastState::default(),
+            update_dialog: None,
+            update_rx: None,
             quick_connect_ui: None,
             quick_connect_navigated: false,
             command_palette: CommandPalette::new(),
@@ -495,8 +501,17 @@ impl AppState {
     /// Abre um link onde a configuração manda (janela do navegador do Code
     /// Terminal ou navegador do sistema), sem travar a interface.
     pub fn open_link(&self, url: &str) {
+        self.open_link_with(url, self.config.browser.open_links_in);
+    }
+
+    /// Abre no navegador do sistema, seja qual for a configuração: a janela
+    /// embutida não gerencia downloads.
+    pub fn open_in_system_browser(&self, url: &str) {
+        self.open_link_with(url, crate::config::LinkTarget::System);
+    }
+
+    fn open_link_with(&self, url: &str, target: crate::config::LinkTarget) {
         let url = url.to_string();
-        let target = self.config.browser.open_links_in;
         let spawned = std::thread::Builder::new()
             .name("open-link".into())
             .spawn(move || open_link_blocking(&url, target));
@@ -814,8 +829,12 @@ impl AppState {
         Ok(())
     }
 
-    /// Processa output de todas as tabs
-    pub fn process_output(&mut self) {
+    /// Passa o que os PTYs de todas as tabs já escreveram para o grid, sem
+    /// mais nada. O event loop chama isto ao receber `PtyOutput`, para o grid
+    /// ficar certo mesmo se o compositor segurar o `RedrawRequested`. Depois
+    /// de drenar, o canal fica vazio: a chamada do redesenho não repete o
+    /// trabalho.
+    pub fn drain_pty_output(&mut self) {
         for i in 0..self.tab_manager.tab_count() {
             if let Some(tab) = self.tab_manager.get_tab_mut(i) {
                 for buffer in tab.pane_buffers_mut() {
@@ -823,8 +842,14 @@ impl AppState {
                 }
             }
         }
+    }
+
+    /// Processa output de todas as tabs
+    pub fn process_output(&mut self) {
+        self.drain_pty_output();
         self.collect_notifications();
         self.poll_assistant();
+        self.poll_update_check();
         self.run_plugins();
         self.sync_persistent_meta(false);
     }
@@ -1172,6 +1197,77 @@ impl AppState {
             }
             Err(e) => AssistantView::Error(format!("AI request failed: {e}")),
         });
+    }
+
+    // === Versão nova ===
+
+    /// Consulta agora, a pedido do usuário; a resposta vem em
+    /// [`Self::poll_update_check`].
+    pub fn check_for_updates(&mut self) {
+        use crate::ui::i18n::{tr, Text};
+        use crate::ui::toast::ToastKind;
+        if self.update_rx.is_some() {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("update-check-now".into())
+            .spawn(move || {
+                let _ = tx.send(crate::update::check_now());
+                crate::terminal::pty::request_redraw();
+            });
+        if let Err(e) = spawned {
+            tracing::warn!(error = %e, "Could not start the update check");
+            self.show_toast(tr(Text::UpdateCheckFailed), ToastKind::Error);
+            return;
+        }
+        self.update_rx = Some(rx);
+        self.show_toast(tr(Text::CheckingForUpdates), ToastKind::Info);
+    }
+
+    /// Recebe o resultado da checagem pedida, se já chegou.
+    pub fn poll_update_check(&mut self) {
+        let Some(outcome) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) else {
+            return;
+        };
+        self.update_rx = None;
+        self.apply_update_check(outcome);
+    }
+
+    fn apply_update_check(&mut self, outcome: crate::update::CheckOutcome) {
+        use crate::ui::i18n::{tr, up_to_date, Text};
+        use crate::ui::toast::ToastKind;
+        use crate::update::CheckOutcome;
+        match outcome {
+            CheckOutcome::Available(release) => self.show_update_dialog(release),
+            CheckOutcome::UpToDate => {
+                self.show_toast(up_to_date(env!("CARGO_PKG_VERSION")), ToastKind::Info);
+            }
+            CheckOutcome::Failed => {
+                self.show_toast(tr(Text::UpdateCheckFailed), ToastKind::Error);
+            }
+        }
+    }
+
+    /// Abre o diálogo da versão nova.
+    pub fn show_update_dialog(&mut self, release: crate::update::Release) {
+        self.update_dialog = Some(release);
+    }
+
+    /// A versão mostrada no diálogo aberto.
+    pub fn update_dialog(&self) -> Option<&crate::update::Release> {
+        self.update_dialog.as_ref()
+    }
+
+    /// Fecha o diálogo; devolve a página da release para abrir.
+    pub fn accept_update(&mut self) -> Option<String> {
+        self.update_dialog.take().map(|release| release.page)
+    }
+
+    /// "Depois": fecha o diálogo e não avisa mais desta versão.
+    pub fn dismiss_update(&mut self) {
+        self.update_dialog = None;
+        crate::update::dismiss();
     }
 
     // === Workspace (sessão) ===
@@ -2142,6 +2238,7 @@ impl AppState {
             OverlayKind::CloseConfirmation => self.has_pending_close_tab(),
             OverlayKind::Onboarding => self.is_onboarding_visible(),
             OverlayKind::TabMenu => self.is_tab_menu_visible(),
+            OverlayKind::Update => self.update_dialog.is_some(),
         }
     }
 
@@ -2158,6 +2255,7 @@ impl AppState {
             OverlayKind::CloseConfirmation => self.cancel_close_pending_tab(),
             OverlayKind::Onboarding => self.dismiss_onboarding(),
             OverlayKind::TabMenu => self.close_tab_menu(),
+            OverlayKind::Update => self.update_dialog = None,
         }
     }
 
@@ -2797,6 +2895,32 @@ mod tests {
         assert!(!app.jump_to_unread());
         let last = app.notifications().history().next().unwrap();
         assert_eq!(last.summary(), "Claude needs input");
+    }
+
+    /// Bug GL-169-12: a saída do PTY precisa chegar ao grid só com a drenagem
+    /// do evento `PtyOutput`, sem depender de um redesenho.
+    #[cfg(unix)]
+    #[test]
+    fn test_drain_pty_output_fills_grid_without_redraw() {
+        let mut app = AppState::with_command(
+            Config::default(),
+            80,
+            5,
+            "/bin/sh",
+            &["-c".into(), "echo drenado-sem-redesenho; sleep 30".into()],
+        )
+        .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut text = String::new();
+        while std::time::Instant::now() < deadline {
+            app.drain_pty_output();
+            text = grid_to_string(app.active_tab_grid().unwrap());
+            if text.contains("drenado-sem-redesenho") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(text.contains("drenado-sem-redesenho"), "{text}");
     }
 
     /// O processo do painel recebe o id dele (para o CLI acender o painel certo).
@@ -3510,6 +3634,29 @@ mod tests {
         }
         assert_eq!(app.copy_on_select(), None);
         assert!(app.toast().is_none());
+    }
+
+    #[test]
+    fn test_update_check_opens_dialog_or_shows_toast() {
+        use crate::update::{CheckOutcome, Release, Version};
+        let mut app = AppState::new(80, 24).unwrap();
+        app.apply_update_check(CheckOutcome::UpToDate);
+        assert!(app.update_dialog().is_none());
+        assert!(app.toast().is_some());
+
+        let page = "https://github.com/codigocentral/code-terminal/releases/tag/v9.0.0";
+        let release = Release {
+            version: Version::parse("9.0.0").unwrap(),
+            page: page.to_string(),
+        };
+        app.apply_update_check(CheckOutcome::Available(release.clone()));
+        assert!(app.is_overlay_visible(OverlayKind::Update));
+        app.close_overlay(OverlayKind::Update);
+        assert!(!app.is_overlay_visible(OverlayKind::Update));
+
+        app.show_update_dialog(release);
+        assert_eq!(app.accept_update().as_deref(), Some(page));
+        assert!(app.update_dialog().is_none());
     }
 
     #[test]

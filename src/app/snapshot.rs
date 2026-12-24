@@ -36,6 +36,10 @@ pub enum SnapshotOverlay {
     TabMenu,
     /// Título da tab ativa em edição na sidebar.
     Rename,
+    /// Faixa de versão nova no canto da janela.
+    UpdateNotice,
+    /// Diálogo de versão nova.
+    Update,
     /// Pergunta ao fechar a tab ativa (persistente: encerrar ou esconder).
     Close,
 }
@@ -54,9 +58,11 @@ impl SnapshotOverlay {
             "ai" => Self::Ai,
             "tab-menu" => Self::TabMenu,
             "rename" => Self::Rename,
+            "update-notice" => Self::UpdateNotice,
+            "update" => Self::Update,
             "close" => Self::Close,
             other => bail!(
-                "unknown overlay '{other}' (onboarding, palette, themes, settings, search, notifications, inspector, ssh, ai, tab-menu, rename, close)"
+                "unknown overlay '{other}' (onboarding, palette, themes, settings, search, notifications, inspector, ssh, ai, tab-menu, rename, update-notice, update, close)"
             ),
         })
     }
@@ -392,6 +398,12 @@ fn open_overlay(app: &mut AppState, overlay: Option<SnapshotOverlay>) {
         }
         Some(SnapshotOverlay::Close) => {
             app.close_active_tab();
+        }
+        Some(kind @ (SnapshotOverlay::UpdateNotice | SnapshotOverlay::Update)) => {
+            let release = crate::update::show_example();
+            if kind == SnapshotOverlay::Update {
+                app.show_update_dialog(release);
+            }
         }
         Some(SnapshotOverlay::Onboarding) | None => {}
     }

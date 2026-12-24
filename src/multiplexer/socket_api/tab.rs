@@ -300,14 +300,8 @@ impl TabApi {
             }
 
             // Ajusta índices das outras tabs
-            for t in tabs.values_mut() {
-                if t.id != id {
-                    if from_index < to_index && t.index > from_index && t.index <= to_index {
-                        t.index -= 1;
-                    } else if from_index > to_index && t.index >= to_index && t.index < from_index {
-                        t.index += 1;
-                    }
-                }
+            for t in tabs.values_mut().filter(|t| t.id != id) {
+                t.index = index_after_move(t.index, from_index, to_index);
             }
 
             let tab = tabs.get(&id).unwrap();
@@ -471,6 +465,17 @@ impl TabApi {
 impl Default for TabApi {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Novo índice de uma tab quando outra sai de `from` para `to`.
+fn index_after_move(index: usize, from: usize, to: usize) -> usize {
+    if from < to && index > from && index <= to {
+        index - 1
+    } else if from > to && index >= to && index < from {
+        index + 1
+    } else {
+        index
     }
 }
 

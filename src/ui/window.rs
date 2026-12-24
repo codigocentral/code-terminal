@@ -764,6 +764,11 @@ pub fn compose_frame_with_hits(
     if let Some(toast) = app.toast() {
         let lift = if app.is_search_visible() { 40.0 } else { 0.0 };
         render_toast(toast, width, height - lift, &colors, gpu, &mut over);
+    } else if let Some(release) = crate::update::notice().filter(|_| hits.is_empty()) {
+        // Mesmo canto do aviso rápido: enquanto ele aparece, a faixa espera.
+        let lift = if app.is_search_visible() { 40.0 } else { 0.0 };
+        let hit = render_update_notice(&release, width, height - lift, &colors, gpu, &mut over);
+        hits.set_update_notice(hit);
     }
     (under, over, hits)
 }
@@ -828,6 +833,10 @@ fn render_overlays(app: &AppState, t: &mut OverlayTarget) {
     if let Some(menu) = app.tab_menu() {
         let (panel, list) = render_tab_menu(menu, width, height, colors, t.gpu, t.over);
         t.hits.push(OverlayKind::TabMenu, panel, Some(list));
+    }
+    if let Some(release) = app.update_dialog() {
+        let panel = render_update_dialog(release, width, height, colors, t.gpu, t.over);
+        t.hits.push(OverlayKind::Update, panel, None);
     }
 }
 
@@ -3023,6 +3032,86 @@ fn render_toast(
         colors.foreground,
         size,
     );
+}
+
+/// Faixa discreta de versão nova no canto inferior direito, com o "×" que a
+/// dispensa. Parada: não pede redesenho.
+fn render_update_notice(
+    release: &crate::update::Release,
+    window_width: f32,
+    bottom: f32,
+    colors: &RenderColors,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) -> crate::ui::overlay_hits::UpdateNoticeHit {
+    let size = 13.0;
+    let height = 28.0;
+    let close_width = 28.0;
+    let text = crate::ui::i18n::update_available(&release.version.to_string());
+    let width = (mono_text_width(&text, size) + 24.0 + close_width).min(window_width - 20.0);
+    let x = window_width - width - 10.0;
+    let y = bottom - height - 10.0;
+    let background = blend_color(&colors.background, &colors.foreground, 0.12);
+    over.add_color(x, y, width, height, background, 1.0);
+    over.add_color(x, y, width, 2.0, colors.ansi[4], 1.0);
+    gpu.add_text_overlay(x + 12.0, y + 7.0, text, colors.foreground, size);
+    let close = Rect::new(x + width - close_width, y, close_width, height);
+    gpu.add_text_overlay(
+        close.x + 10.0,
+        y + 7.0,
+        "\u{d7}",
+        blend_color(&colors.background, &colors.foreground, 0.75),
+        size,
+    );
+    crate::ui::overlay_hits::UpdateNoticeHit {
+        panel: Rect::new(x, y, width, height),
+        close,
+    }
+}
+
+/// Diálogo de versão nova: Enter abre a página da release, Esc deixa para
+/// depois.
+fn render_update_dialog(
+    release: &crate::update::Release,
+    window_width: f32,
+    window_height: f32,
+    colors: &RenderColors,
+    gpu: &mut GpuState,
+    over: &mut QuadBatch,
+) -> Rect {
+    let width = 460.0f32.min(window_width - 40.0);
+    let height = 120.0;
+    let x = ((window_width - width) / 2.0).round();
+    let y = ((window_height - height) / 2.0).round();
+    let background = blend_color(&colors.background, &colors.foreground, 0.06);
+    let border = blend_color(&colors.background, &colors.foreground, 0.35);
+    over.add_color(x, y, width, height, background, 1.0);
+    over.add_color(x, y, width, 3.0, colors.ansi[4], 1.0);
+    over.add_color(x, y + height - 1.0, width, 1.0, border, 1.0);
+    over.add_color(x, y, 1.0, height, border, 1.0);
+    over.add_color(x + width - 1.0, y, 1.0, height, border, 1.0);
+    gpu.add_text_overlay(
+        x + 20.0,
+        y + 20.0,
+        crate::ui::i18n::update_available(&release.version.to_string()),
+        colors.foreground,
+        16.0,
+    );
+    gpu.add_text_overlay(
+        x + 20.0,
+        y + 48.0,
+        crate::ui::i18n::update_current(env!("CARGO_PKG_VERSION")),
+        blend_color(&colors.background, &colors.foreground, 0.75),
+        13.0,
+    );
+    gpu.add_text_overlay(
+        x + 20.0,
+        y + 82.0,
+        crate::ui::i18n::tr(crate::ui::i18n::Text::UpdateHint),
+        colors.ansi_bright[6],
+        13.0,
+    );
+    Rect::new(x, y, width, height)
 }
 
 /// Largura aproximada de um texto na fonte monoespaçada (avanço ~0,6 em).

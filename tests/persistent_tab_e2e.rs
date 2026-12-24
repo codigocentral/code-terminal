@@ -23,6 +23,10 @@ fn isolated() -> MutexGuard<'static, tempfile::TempDir> {
         std::env::set_var("SHELL", "/bin/sh");
         std::env::set_var(app_client::NO_SYSTEMD_ENV, "1");
         let cli = std::path::PathBuf::from(env!("CARGO_BIN_EXE_code-terminal-cli"));
+        // A primeira execução lê o binário do disco e, com a máquina carregada,
+        // passa do limite de espera do daemon: carrega antes de o tempo contar.
+        let warm_up = std::process::Command::new(&cli).arg("--version").output();
+        assert!(warm_up.unwrap().status.success());
         let path = std::env::var("PATH").unwrap_or_default();
         std::env::set_var(
             "PATH",

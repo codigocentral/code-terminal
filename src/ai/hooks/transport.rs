@@ -917,12 +917,12 @@ done
     #[tokio::test]
     async fn test_stdio_transport_env_and_cwd_are_applied() {
         let dir = TempDir::new().unwrap();
-        let mut cfg = stdio_config(&dir, "pwd > saida.txt; echo \"$NOTES\" >> saida.txt", 1000);
+        let mut cfg = stdio_config(&dir, "pwd > saida.txt; echo \"$NOTES\" >> saida.txt", 200);
         cfg.env.insert("EXTRA".into(), "1".into());
         let mut t = StdioTransport::new(cfg);
         t.connect().await.unwrap();
         let out = dir.path().join("saida.txt");
-        for _ in 0..200 {
+        for _ in 0..1000 {
             if std::fs::read_to_string(&out).is_ok_and(|s| s.lines().count() == 2) {
                 break;
             }
@@ -936,13 +936,24 @@ done
         );
         assert!(lines[1].ends_with("notes.log"));
 
-        // o processo já saiu: escrever no stdin falha
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        let err = t
-            .send_request(AgentRequest::execute_command("x"))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, HookError::CommunicationError(_)), "{err:?}");
+        // Com o processo encerrado, escrever no stdin falha. Numa máquina carregada
+        // ele demora a sair e, até lá, o pedido só expira: tenta de novo (até 10s).
+        let mut last_error = None;
+        for _ in 0..50 {
+            let err = t
+                .send_request(AgentRequest::execute_command("x"))
+                .await
+                .unwrap_err();
+            let still_running = matches!(err, HookError::Timeout { .. });
+            last_error = Some(err);
+            if !still_running {
+                break;
+            }
+        }
+        assert!(
+            matches!(last_error, Some(HookError::CommunicationError(_))),
+            "{last_error:?}"
+        );
         t.disconnect().await.unwrap();
     }
 

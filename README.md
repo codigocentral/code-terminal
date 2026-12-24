@@ -10,13 +10,13 @@ Criado por Diogo Costa Santos e publicado pela Código Central sob a licença GP
 
 ## Instalação
 
-O Code Terminal está em pré-lançamento. Os instaladores estão na [página de releases](https://github.com/codigocentral/code-terminal/releases): macOS, Windows e Linux na versão `0.1.3`.
+O Code Terminal está em pré-lançamento. Os instaladores estão na [página de releases](https://github.com/codigocentral/code-terminal/releases): macOS, Windows e Linux na versão `0.1.4`.
 
 | Plataforma | Como instalar |
 | --- | --- |
-| macOS (Apple Silicon) | Baixe o DMG notarizado da [versão 0.1.3](https://github.com/codigocentral/code-terminal/releases/tag/v0.1.3), abra a imagem e arraste **Code Terminal** para **Aplicativos**. A edição da Mac App Store aguarda suporte ao shell interativo completo na sandbox. |
-| Windows x64 | Baixe e execute o `setup.exe` da [versão 0.1.3](https://github.com/codigocentral/code-terminal/releases/tag/v0.1.3), ainda sem assinatura Authenticode. A publicação na Microsoft Store está pendente. |
-| Linux x64 | Baixe o `.deb` da [versão 0.1.3](https://github.com/codigocentral/code-terminal/releases/tag/v0.1.3), validado no Debian 12 e no Ubuntu 24.04, e instale com `sudo apt install ./code-terminal_0.1.3_amd64.deb`. |
+| macOS (Apple Silicon) | Baixe o DMG notarizado da [versão 0.1.4](https://github.com/codigocentral/code-terminal/releases/tag/v0.1.4), abra a imagem e arraste **Code Terminal** para **Aplicativos**. A edição da Mac App Store aguarda suporte ao shell interativo completo na sandbox. |
+| Windows x64 | Baixe e execute o `setup.exe` da [versão 0.1.4](https://github.com/codigocentral/code-terminal/releases/tag/v0.1.4), ainda sem assinatura Authenticode. A publicação na Microsoft Store está pendente. |
+| Linux x64 | Baixe o `.deb` da [versão 0.1.4](https://github.com/codigocentral/code-terminal/releases/tag/v0.1.4), validado no Debian 12 e no Ubuntu 24.04, e instale com `sudo apt install ./code-terminal_0.1.4_amd64.deb`. |
 
 Veja as instruções para gerar os pacotes e os requisitos por plataforma no [guia de instaladores](docs/INSTALLERS.md) e no [guia de build](DEPLOYMENT.md).
 

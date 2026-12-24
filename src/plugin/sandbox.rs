@@ -199,25 +199,11 @@ impl SandboxConfig {
                 ));
             }
 
-            if !self.allowed_hosts.is_empty()
-                && !self.allowed_hosts.contains("*")
-                && !self.allowed_hosts.contains(host)
-            {
-                let host_parts: Vec<&str> = host.split('.').collect();
-                let mut found = false;
-                for i in 0..host_parts.len() {
-                    let wildcard_host = host_parts[i..].join(".");
-                    if self.allowed_hosts.contains(&format!("*.{}", wildcard_host)) {
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
-                    return Err(PluginError::sandbox_violation(
-                        "network",
-                        format!("Host '{}' is not in whitelist", host),
-                    ));
-                }
+            if !self.is_allowed_host(host) {
+                return Err(PluginError::sandbox_violation(
+                    "network",
+                    format!("Host '{}' is not in whitelist", host),
+                ));
             }
         }
 
@@ -233,6 +219,22 @@ impl SandboxConfig {
             ));
         }
         Ok(())
+    }
+
+    /// Whitelist vazia ou com `*` libera tudo; `*.dominio` libera o domínio e os subdomínios.
+    fn is_allowed_host(&self, host: &str) -> bool {
+        if self.allowed_hosts.is_empty()
+            || self.allowed_hosts.contains("*")
+            || self.allowed_hosts.contains(host)
+        {
+            return true;
+        }
+
+        let host_parts: Vec<&str> = host.split('.').collect();
+        (0..host_parts.len()).any(|i| {
+            self.allowed_hosts
+                .contains(&format!("*.{}", host_parts[i..].join(".")))
+        })
     }
 
     /// Verifica se host está bloqueado

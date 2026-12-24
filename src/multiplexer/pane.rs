@@ -133,6 +133,17 @@ pub struct Line {
     pub wrapped: bool,
 }
 
+impl Line {
+    /// Caracteres nas colunas pedidas; colunas além do fim da linha são ignoradas
+    fn chars_at<'a>(
+        &'a self,
+        cols: impl Iterator<Item = u16> + 'a,
+    ) -> impl Iterator<Item = char> + 'a {
+        cols.filter_map(|col| self.cells.get(col as usize))
+            .map(|cell| cell.ch)
+    }
+}
+
 /// Uma célula de terminal
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Cell {
@@ -433,56 +444,30 @@ impl Pane {
 
         let mut text = String::new();
 
-        match sel.selection_type {
-            SelectionType::Character => {
-                for row in start_row..=end_row {
-                    if let Some(line) = self.scrollback.get_line(row as usize) {
-                        let start = if row == start_row { start_col } else { 0 };
-                        // A célula final (posição do cursor) faz parte da seleção
-                        let end = if row == end_row {
-                            end_col.saturating_add(1)
-                        } else {
-                            self.size.0
-                        };
+        for row in start_row..=end_row {
+            let Some(line) = self.scrollback.get_line(row as usize) else {
+                continue;
+            };
 
-                        for col in start..end {
-                            if let Some(cell) = line.cells.get(col as usize) {
-                                text.push(cell.ch);
-                            }
-                        }
-
-                        if row < end_row {
-                            text.push('\n');
-                        }
-                    }
+            match sel.selection_type {
+                SelectionType::Character => {
+                    let first = if row == start_row { start_col } else { 0 };
+                    // A célula final (posição do cursor) faz parte da seleção
+                    let last = if row == end_row {
+                        end_col.saturating_add(1)
+                    } else {
+                        self.size.0
+                    };
+                    text.extend(line.chars_at(first..last));
+                }
+                SelectionType::Line => text.extend(line.cells.iter().map(|cell| cell.ch)),
+                SelectionType::Block => {
+                    text.extend(line.chars_at(start_col.min(end_col)..=start_col.max(end_col)));
                 }
             }
-            SelectionType::Line => {
-                for row in start_row..=end_row {
-                    if let Some(line) = self.scrollback.get_line(row as usize) {
-                        for cell in &line.cells {
-                            text.push(cell.ch);
-                        }
-                        if row < end_row {
-                            text.push('\n');
-                        }
-                    }
-                }
-            }
-            SelectionType::Block => {
-                let (left, right) = (start_col.min(end_col), start_col.max(end_col));
-                for row in start_row..=end_row {
-                    if let Some(line) = self.scrollback.get_line(row as usize) {
-                        for col in left..=right {
-                            if let Some(cell) = line.cells.get(col as usize) {
-                                text.push(cell.ch);
-                            }
-                        }
-                        if row < end_row {
-                            text.push('\n');
-                        }
-                    }
-                }
+
+            if row < end_row {
+                text.push('\n');
             }
         }
 

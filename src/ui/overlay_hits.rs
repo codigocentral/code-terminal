@@ -98,6 +98,8 @@ pub enum OverlayKind {
     Onboarding,
     /// Menu de contexto de uma tab da sidebar (botão direito).
     TabMenu,
+    /// Versão nova: ver a página da release ou deixar para depois.
+    Update,
 }
 
 /// Um painel desenhado no frame: o retângulo e, se tiver, a lista clicável.
@@ -113,6 +115,23 @@ pub struct OverlayHit {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OverlayHits {
     overlays: Vec<OverlayHit>,
+    /// Faixa de versão nova. Não é modal: só o clique nela é dela.
+    update_notice: Option<UpdateNoticeHit>,
+}
+
+/// Onde a faixa de versão nova foi desenhada.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UpdateNoticeHit {
+    pub panel: Rect,
+    /// O "×" que dispensa o aviso.
+    pub close: Rect,
+}
+
+/// O que um clique na faixa de versão nova faz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateNoticeClick {
+    Open,
+    Dismiss,
 }
 
 impl OverlayHits {
@@ -123,6 +142,22 @@ impl OverlayHits {
     /// Registra um painel desenhado.
     pub fn push(&mut self, kind: OverlayKind, panel: Rect, list: Option<ListGeometry>) {
         self.overlays.push(OverlayHit { kind, panel, list });
+    }
+
+    /// Registra a faixa de versão nova.
+    pub fn set_update_notice(&mut self, hit: UpdateNoticeHit) {
+        self.update_notice = Some(hit);
+    }
+
+    /// O clique em (x, y) na faixa de versão nova. Com um painel aberto, o
+    /// mouse é dele.
+    pub fn update_notice_click(&self, x: f32, y: f32) -> Option<UpdateNoticeClick> {
+        let hit = self.update_notice.filter(|_| self.is_empty())?;
+        if hit.close.contains(x, y) {
+            Some(UpdateNoticeClick::Dismiss)
+        } else {
+            hit.panel.contains(x, y).then_some(UpdateNoticeClick::Open)
+        }
     }
 
     /// O painel de cima (o último desenhado), que recebe o mouse.
@@ -456,6 +491,34 @@ mod tests {
             OverlayMouse::Close(OverlayKind::CloseConfirmation)
         );
         assert_eq!(route_click(&hits, 160.0, 160.0), OverlayMouse::Consume);
+    }
+
+    #[test]
+    fn update_notice_takes_only_its_own_clicks() {
+        let mut hits = OverlayHits::new();
+        hits.set_update_notice(UpdateNoticeHit {
+            panel: Rect::new(100.0, 100.0, 200.0, 28.0),
+            close: Rect::new(272.0, 100.0, 28.0, 28.0),
+        });
+        assert_eq!(
+            hits.update_notice_click(120.0, 110.0),
+            Some(UpdateNoticeClick::Open)
+        );
+        assert_eq!(
+            hits.update_notice_click(280.0, 110.0),
+            Some(UpdateNoticeClick::Dismiss)
+        );
+        assert_eq!(hits.update_notice_click(50.0, 50.0), None);
+        // Fora da faixa o terminal continua com o mouse.
+        assert_eq!(route_click(&hits, 50.0, 50.0), OverlayMouse::Pass);
+
+        // Painel aberto por cima: a faixa não reage.
+        hits.push(
+            OverlayKind::Settings,
+            Rect::new(0.0, 0.0, 400.0, 400.0),
+            None,
+        );
+        assert_eq!(hits.update_notice_click(120.0, 110.0), None);
     }
 
     #[test]

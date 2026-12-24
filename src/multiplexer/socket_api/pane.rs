@@ -364,67 +364,17 @@ impl PaneApi {
             return Ok(Vec::new());
         }
 
-        match layout {
-            PaneLayout::EvenHorizontal => {
-                let width = 100.0 / count as f32;
-                for id in &pane_ids {
-                    if let Some(pane) = panes.get_mut(id) {
-                        pane.info.size.width_percent = width;
-                        pane.info.size.height_percent = 100.0;
-                    }
-                }
-            }
-            PaneLayout::EvenVertical => {
-                let height = 100.0 / count as f32;
-                for id in &pane_ids {
-                    if let Some(pane) = panes.get_mut(id) {
-                        pane.info.size.width_percent = 100.0;
-                        pane.info.size.height_percent = height;
-                    }
-                }
-            }
-            PaneLayout::MainHorizontal => {
-                for (i, id) in pane_ids.iter().enumerate() {
-                    if let Some(pane) = panes.get_mut(id) {
-                        if i == 0 {
-                            pane.info.size.width_percent = 100.0;
-                            pane.info.size.height_percent = 70.0;
-                        } else {
-                            pane.info.size.width_percent = 100.0 / (count - 1) as f32;
-                            pane.info.size.height_percent = 30.0;
-                        }
-                    }
-                }
-            }
-            PaneLayout::MainVertical => {
-                for (i, id) in pane_ids.iter().enumerate() {
-                    if let Some(pane) = panes.get_mut(id) {
-                        if i == 0 {
-                            pane.info.size.width_percent = 70.0;
-                            pane.info.size.height_percent = 100.0;
-                        } else {
-                            pane.info.size.width_percent = 30.0;
-                            pane.info.size.height_percent = 100.0 / (count - 1) as f32;
-                        }
-                    }
-                }
-            }
-            PaneLayout::Tiled => {
-                // Distribui em grid
-                let cols = (count as f32).sqrt().ceil() as usize;
-                let width = 100.0 / cols as f32;
-                let rows = count.div_ceil(cols);
-                let height = 100.0 / rows as f32;
+        if matches!(layout, PaneLayout::Custom(_)) {
+            warn!("Custom layouts not yet implemented");
+        }
 
-                for id in &pane_ids {
-                    if let Some(pane) = panes.get_mut(id) {
-                        pane.info.size.width_percent = width;
-                        pane.info.size.height_percent = height;
-                    }
-                }
-            }
-            PaneLayout::Custom(_) => {
-                warn!("Custom layouts not yet implemented");
+        for (i, id) in pane_ids.iter().enumerate() {
+            let Some((width, height)) = pane_size_percent(&layout, i, count) else {
+                break;
+            };
+            if let Some(pane) = panes.get_mut(id) {
+                pane.info.size.width_percent = width;
+                pane.info.size.height_percent = height;
             }
         }
 
@@ -548,6 +498,27 @@ impl Default for PaneApi {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Largura e altura (em %) do pane `index` entre `count`; None em layout customizado.
+fn pane_size_percent(layout: &PaneLayout, index: usize, count: usize) -> Option<(f32, f32)> {
+    let is_main = index == 0;
+    let size = match layout {
+        PaneLayout::EvenHorizontal => (100.0 / count as f32, 100.0),
+        PaneLayout::EvenVertical => (100.0, 100.0 / count as f32),
+        PaneLayout::MainHorizontal if is_main => (100.0, 70.0),
+        PaneLayout::MainHorizontal => (100.0 / (count - 1) as f32, 30.0),
+        PaneLayout::MainVertical if is_main => (70.0, 100.0),
+        PaneLayout::MainVertical => (30.0, 100.0 / (count - 1) as f32),
+        PaneLayout::Tiled => {
+            // Distribui em grid
+            let cols = (count as f32).sqrt().ceil() as usize;
+            let rows = count.div_ceil(cols);
+            (100.0 / cols as f32, 100.0 / rows as f32)
+        }
+        PaneLayout::Custom(_) => return None,
+    };
+    Some(size)
 }
 
 #[cfg(test)]

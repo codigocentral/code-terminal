@@ -456,8 +456,6 @@ fn us_layout_char(code: KeyCode) -> Option<char> {
 
 fn kitty_progressive(input: &KeyInput<'_>, app_cursor: bool, flags: u8) -> Option<Vec<u8>> {
     let events = flags & KITTY_REPORT_EVENTS != 0;
-    let all_keys = flags & KITTY_REPORT_ALL_KEYS != 0;
-    let disambiguate = flags & KITTY_DISAMBIGUATE != 0;
     if input.kind == KeyEventKind::Release && !events {
         return None;
     }
@@ -467,62 +465,83 @@ fn kitty_progressive(input: &KeyInput<'_>, app_cursor: bool, flags: u8) -> Optio
     } else {
         KeyEventKind::Press
     };
-    let mods = input.mods;
-    let legacy = || {
-        if kind == KeyEventKind::Release {
-            None
-        } else {
-            encode_key_with_flags(input.logical_key, input.text, mods, app_cursor, 0)
-        }
-    };
 
     let Some(key) = classify(input) else {
-        return legacy();
+        return kitty_legacy(input, app_cursor, kind);
     };
 
     match key {
-        KittyKey::Modifier { number } => {
-            all_keys.then(|| csi_kitty(KittyCsi::plain(number, b'u'), mods, kind))
-        }
-        KittyKey::Text { code } => {
-            let escape = all_keys || (disambiguate && (mods.ctrl || mods.alt));
-            if !escape {
-                return legacy();
-            }
-            let (shifted, base) = alternates(input, code, flags);
-            let text =
-                (all_keys && flags & KITTY_REPORT_TEXT != 0 && kind != KeyEventKind::Release)
-                    .then(|| associated_text(input.text))
-                    .flatten();
-            let csi = KittyCsi {
-                number: code,
-                shifted,
-                base,
-                text: text.as_deref(),
-                final_byte: b'u',
-            };
-            Some(csi_kitty(csi, mods, kind))
-        }
+        KittyKey::Modifier { number } => (flags & KITTY_REPORT_ALL_KEYS != 0)
+            .then(|| csi_kitty(KittyCsi::plain(number, b'u'), input.mods, kind)),
+        KittyKey::Text { code } => kitty_text_key(input, app_cursor, flags, kind, code),
         KittyKey::Functional { number, final_byte } => {
-            let plain_text_key = matches!(number, 9 | 13 | 127) && final_byte == b'u';
-            if plain_text_key && !all_keys && !(disambiguate && mods.any()) {
-                return legacy();
-            }
-            if number == 27 && final_byte == b'u' && !all_keys && !disambiguate {
-                return legacy();
-            }
-            // Setas, Home/End e F1/F2/F4 sem modificador ao apertar ficam como
-            // no xterm (respeitam o DECCKM); o resto ganha os campos do kitty.
-            let letter = final_byte.is_ascii_uppercase();
-            if letter && kind == KeyEventKind::Press && !mods.any() && !all_keys {
-                return legacy();
-            }
-            if letter && kind == KeyEventKind::Press && !mods.any() {
-                return Some(vec![ESC, b'[', final_byte]);
-            }
-            Some(csi_kitty(KittyCsi::plain(number, final_byte), mods, kind))
+            kitty_functional_key(input, app_cursor, flags, kind, number, final_byte)
         }
     }
+}
+
+/// Volta para a codificação sem flags; soltar a tecla não gera nada.
+fn kitty_legacy(input: &KeyInput<'_>, app_cursor: bool, kind: KeyEventKind) -> Option<Vec<u8>> {
+    if kind == KeyEventKind::Release {
+        None
+    } else {
+        encode_key_with_flags(input.logical_key, input.text, input.mods, app_cursor, 0)
+    }
+}
+
+fn kitty_text_key(
+    input: &KeyInput<'_>,
+    app_cursor: bool,
+    flags: u8,
+    kind: KeyEventKind,
+    code: u32,
+) -> Option<Vec<u8>> {
+    let mods = input.mods;
+    let all_keys = flags & KITTY_REPORT_ALL_KEYS != 0;
+    let disambiguate = flags & KITTY_DISAMBIGUATE != 0;
+    let escape = all_keys || (disambiguate && (mods.ctrl || mods.alt));
+    if !escape {
+        return kitty_legacy(input, app_cursor, kind);
+    }
+    let (shifted, base) = alternates(input, code, flags);
+    let text = (all_keys && flags & KITTY_REPORT_TEXT != 0 && kind != KeyEventKind::Release)
+        .then(|| associated_text(input.text))
+        .flatten();
+    let csi = KittyCsi {
+        number: code,
+        shifted,
+        base,
+        text: text.as_deref(),
+        final_byte: b'u',
+    };
+    Some(csi_kitty(csi, mods, kind))
+}
+
+fn kitty_functional_key(
+    input: &KeyInput<'_>,
+    app_cursor: bool,
+    flags: u8,
+    kind: KeyEventKind,
+    number: u32,
+    final_byte: u8,
+) -> Option<Vec<u8>> {
+    let mods = input.mods;
+    let all_keys = flags & KITTY_REPORT_ALL_KEYS != 0;
+    let disambiguate = flags & KITTY_DISAMBIGUATE != 0;
+    let plain_text_key = matches!(number, 9 | 13 | 127) && final_byte == b'u';
+    let legacy_text = plain_text_key && !all_keys && !(disambiguate && mods.any());
+    let legacy_escape = number == 27 && final_byte == b'u' && !all_keys && !disambiguate;
+    // Setas, Home/End e F1/F2/F4 sem modificador ao apertar ficam como
+    // no xterm (respeitam o DECCKM); o resto ganha os campos do kitty.
+    let letter_press =
+        final_byte.is_ascii_uppercase() && kind == KeyEventKind::Press && !mods.any();
+    if legacy_text || legacy_escape || (letter_press && !all_keys) {
+        return kitty_legacy(input, app_cursor, kind);
+    }
+    if letter_press {
+        return Some(vec![ESC, b'[', final_byte]);
+    }
+    Some(csi_kitty(KittyCsi::plain(number, final_byte), mods, kind))
 }
 
 /// Teclas alternativas da flag 4: com Shift, a tecla com Shift; e a tecla no

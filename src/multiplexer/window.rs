@@ -322,6 +322,48 @@ impl Window {
         self.touch();
     }
 
+    /// Painel principal em cima, os outros empilhados embaixo
+    fn apply_main_horizontal(&mut self, cols: u16, rows: u16, pane_count: u16) {
+        // Primeiro painel ocupa metade, restante divide o resto
+        if let Some(first_id) = self.panes.keys().copied().next() {
+            let main_height = rows / 2;
+            if let Some(pane) = self.panes.get_mut(&first_id) {
+                pane.position = (0, 0);
+                pane.size = (cols, main_height);
+            }
+
+            let remaining = pane_count - 1;
+            if let Some(sub_height) = main_height.checked_div(remaining) {
+                // Os painéis secundários começam logo abaixo do principal
+                // (índice 1 → posição 0 da área restante).
+                for (i, (_, pane)) in self.panes.iter_mut().enumerate().skip(1) {
+                    pane.position = (0, main_height + (i as u16 - 1) * sub_height);
+                    pane.size = (cols, sub_height);
+                }
+            }
+        }
+    }
+
+    /// Painel principal à esquerda, os outros lado a lado à direita
+    fn apply_main_vertical(&mut self, cols: u16, rows: u16, pane_count: u16) {
+        // Primeiro painel ocupa metade, restante divide o resto
+        if let Some(first_id) = self.panes.keys().copied().next() {
+            let main_width = cols / 2;
+            if let Some(pane) = self.panes.get_mut(&first_id) {
+                pane.position = (0, 0);
+                pane.size = (main_width, rows);
+            }
+
+            let remaining = pane_count - 1;
+            if let Some(sub_width) = main_width.checked_div(remaining) {
+                for (i, (_, pane)) in self.panes.iter_mut().enumerate().skip(1) {
+                    pane.position = (main_width + (i as u16 - 1) * sub_width, 0);
+                    pane.size = (sub_width, rows);
+                }
+            }
+        }
+    }
+
     /// Aplica o layout atual aos painéis
     fn apply_layout(&mut self) {
         if self.panes.is_empty() {
@@ -349,44 +391,8 @@ impl Window {
                     pane.size = (width, rows);
                 }
             }
-            WindowLayout::MainHorizontal => {
-                // Primeiro painel ocupa metade, restante divide o resto
-                if let Some(first_id) = self.panes.keys().copied().next() {
-                    let main_height = rows / 2;
-                    if let Some(pane) = self.panes.get_mut(&first_id) {
-                        pane.position = (0, 0);
-                        pane.size = (cols, main_height);
-                    }
-
-                    let remaining = pane_count - 1;
-                    if let Some(sub_height) = main_height.checked_div(remaining) {
-                        // Os painéis secundários começam logo abaixo do principal
-                        // (índice 1 → posição 0 da área restante).
-                        for (i, (_, pane)) in self.panes.iter_mut().enumerate().skip(1) {
-                            pane.position = (0, main_height + (i as u16 - 1) * sub_height);
-                            pane.size = (cols, sub_height);
-                        }
-                    }
-                }
-            }
-            WindowLayout::MainVertical => {
-                // Primeiro painel ocupa metade, restante divide o resto
-                if let Some(first_id) = self.panes.keys().copied().next() {
-                    let main_width = cols / 2;
-                    if let Some(pane) = self.panes.get_mut(&first_id) {
-                        pane.position = (0, 0);
-                        pane.size = (main_width, rows);
-                    }
-
-                    let remaining = pane_count - 1;
-                    if let Some(sub_width) = main_width.checked_div(remaining) {
-                        for (i, (_, pane)) in self.panes.iter_mut().enumerate().skip(1) {
-                            pane.position = (main_width + (i as u16 - 1) * sub_width, 0);
-                            pane.size = (sub_width, rows);
-                        }
-                    }
-                }
-            }
+            WindowLayout::MainHorizontal => self.apply_main_horizontal(cols, rows, pane_count),
+            WindowLayout::MainVertical => self.apply_main_vertical(cols, rows, pane_count),
             WindowLayout::Tiled => {
                 // Layout em grid
                 let cols_count = (pane_count as f64).sqrt().ceil() as u16;

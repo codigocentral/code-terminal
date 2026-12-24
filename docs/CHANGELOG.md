@@ -9,6 +9,20 @@ e este projeto adere ao [Semantic Versioning](https://semver.org/lang/pt-BR/).
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-24
+
+### Added
+- Aviso de versão nova: ao abrir e a cada 6 h, o Code Terminal consulta a release
+  pública mais recente e mostra uma faixa discreta no canto da janela. O clique abre
+  o diálogo (Enter vai para a página de download, Esc deixa para depois) e o "×"
+  dispensa o aviso até a próxima versão. "Verificar atualizações" na paleta consulta
+  na hora, e Configurações → Sobre desliga a checagem automática. Ver
+  [UPDATES.md](UPDATES.md).
+
+### Fixed
+- A saída dos programas entra na tela assim que chega, mesmo quando o compositor
+  segura o próximo quadro.
+
 ## [0.1.3] - 2026-12-16
 
 ### Added

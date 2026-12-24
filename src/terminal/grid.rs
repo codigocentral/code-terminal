@@ -1403,22 +1403,33 @@ impl Grid {
         self.update_selection_cells();
     }
 
+    /// Caracteres visíveis de um trecho da linha (sem células vazias nem espaçadores)
+    fn visible_chars(
+        &self,
+        row: usize,
+        start: usize,
+        end: usize,
+    ) -> impl Iterator<Item = char> + '_ {
+        (start..=end)
+            .take_while(|&col| col < self.cols)
+            .map(move |col| &self.cells[row][col])
+            .filter(|cell| cell.char != '\0' && !cell.spacer)
+            .map(|cell| cell.char)
+    }
+
     /// Retorna texto selecionado
     pub fn get_selected_text(&self) -> String {
         if !self.selection.active {
             return String::new();
         }
 
-        let (start_row, start_col) = self.selection.start;
-        let (end_row, end_col) = self.selection.end;
-
         // Ordena para garantir que start <= end
-        let (min_row, min_col, max_row, max_col) =
-            if start_row < end_row || (start_row == end_row && start_col <= end_col) {
-                (start_row, start_col, end_row, end_col)
-            } else {
-                (end_row, end_col, start_row, start_col)
-            };
+        let (start, end) = (self.selection.start, self.selection.end);
+        let ((min_row, min_col), (max_row, max_col)) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
 
         let mut result = String::new();
 
@@ -1434,14 +1445,7 @@ impl Grid {
                 self.cols.saturating_sub(1)
             };
 
-            for col in start..=end {
-                if col < self.cols {
-                    let cell = &self.cells[row][col];
-                    if cell.char != '\0' && !cell.spacer {
-                        result.push(cell.char);
-                    }
-                }
-            }
+            result.extend(self.visible_chars(row, start, end));
 
             // Adiciona newline se não for a última linha
             if row < max_row {

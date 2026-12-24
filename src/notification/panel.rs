@@ -62,39 +62,33 @@ impl NotificationFilter {
         }
     }
 
+    /// Verifica se a notificação passa em todos os filtros ativos
+    fn accepts(&self, notification: &Notification) -> bool {
+        if self.unread_only && notification.is_read {
+            return false;
+        }
+
+        let type_ok = self
+            .types
+            .as_ref()
+            .is_none_or(|types| types.contains(&notification.notification_type));
+        let priority_ok = self
+            .min_priority
+            .as_ref()
+            .is_none_or(|min_priority| notification.priority >= *min_priority);
+        let plugin_ok = self
+            .plugin
+            .as_ref()
+            .is_none_or(|plugin| notification.plugin.as_ref() == Some(plugin));
+
+        type_ok && priority_ok && plugin_ok
+    }
+
     /// Aplica filtro a uma lista de notificações
     pub fn apply(&self, notifications: &[Notification]) -> Vec<Notification> {
         notifications
             .iter()
-            .filter(|n| {
-                // Filtro de não lidas
-                if self.unread_only && n.is_read {
-                    return false;
-                }
-
-                // Filtro de tipo
-                if let Some(ref types) = self.types {
-                    if !types.contains(&n.notification_type) {
-                        return false;
-                    }
-                }
-
-                // Filtro de prioridade
-                if let Some(ref min_priority) = self.min_priority {
-                    if n.priority < *min_priority {
-                        return false;
-                    }
-                }
-
-                // Filtro de plugin
-                if let Some(ref plugin) = self.plugin {
-                    if n.plugin.as_ref() != Some(plugin) {
-                        return false;
-                    }
-                }
-
-                true
-            })
+            .filter(|n| self.accepts(n))
             .cloned()
             .collect()
     }

@@ -124,6 +124,11 @@ show_memory = true
 # window then takes ~150-240 ms to open instead of ~35 ms.
 release_gpu_after = "5m"
 
+[updates]
+# Look for a new release on start and every 6 hours (one request to
+# api.github.com) and show a small notice. Nothing is downloaded or installed.
+check_automatically = true
+
 # ============================================
 # KEYBINDINGS
 # ============================================
