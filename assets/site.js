@@ -739,8 +739,9 @@
     d.innerHTML = `<div class="q">${escapa(pergunta)}</div><div class="r">${html}</div>`;
     log.append(d);
     while (log.children.length > 30) log.firstChild.remove();
-    log.scrollTop = log.scrollHeight;
     mostraSessao(true);
+    /* respostas longas começam pelo começo */
+    log.scrollTop = d.offsetTop - log.offsetTop;
   }
   const vai = (pergunta, id, resposta) => {
     if (estreito.matches) mostraSessao(false);
@@ -874,16 +875,17 @@
     const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
     const falso = $('fan');
     (async () => {
-      for (let i = 0; ; ) {
+      let i = 0;
+      for (;;) {
         await espera(2600);
         if (document.hidden || campo.value) continue;
-        i = (i + 1) % sugestoes.length;
-        if (sugestoes[i] === 'dividir' && !cabeDividir.matches) i++;
+        const lista = sugestoes.filter((s) => s !== 'dividir' || cabeDividir.matches);
+        i = (i + 1) % lista.length;
         while (falso.textContent) {
           falso.textContent = falso.textContent.slice(0, -1);
           await espera(22);
         }
-        for (const letra of sugestoes[i]) {
+        for (const letra of lista[i]) {
           falso.textContent += letra;
           await espera(58);
         }

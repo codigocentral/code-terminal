@@ -49,7 +49,7 @@ main,footer,.dock{margin-left:var(--lat);transition:margin-right .4s cubic-bezie
 /* blocos */
 .bl{padding-block:clamp(56px,7.5vw,112px);border-top:1px solid var(--ln);position:relative}
 .bl>h2,.tit{font-size:clamp(40px,6.2vw,96px);display:flex;gap:.22em;align-items:baseline;word-spacing:-.18em}
-h2 .p{color:var(--ac);width:.5em;height:.92em;flex:none;margin:0 -.05em -.15em 0}
+h2 .p{color:var(--ac);width:.5em;height:.92em;flex:none;align-self:flex-start;margin:.05em -.05em 0 0}
 .bl .le{font-size:19px;max-width:38em;margin-top:18px;text-wrap:pretty}
 .ex{font-size:15px;color:var(--fr);margin-top:14px}
 
