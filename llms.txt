@@ -1,6 +1,6 @@
 # Code Terminal
 
-> Terminal de código aberto da Código Central para macOS (Apple Silicon), Windows x64 e Linux x64, com abas verticais, painéis divididos, sessões persistentes, SSH e acompanhamento de agentes de código.
+> Terminal de código aberto da Código Central para macOS (Apple Silicon), Windows x64 e Linux x64, com abas verticais, painéis divididos, SSH e acompanhamento de agentes de código. No Linux, sessões persistentes.
 
 ## Resumo
 - Site oficial: https://codeterminal.codigocentral.com.br/
@@ -12,16 +12,17 @@
 
 ## Recursos principais
 - Abas verticais organizadas por projeto e painéis divididos lado a lado.
-- Abas persistentes que mantêm o shell em execução mesmo ao fechar a janela.
-- Integração com hosts do arquivo `~/.ssh/config`.
+- No Linux, abas persistentes que mantêm o shell em execução mesmo ao fechar a janela.
+- Conexão por SSH em abas, com busca nos hosts do arquivo `~/.ssh/config`.
 - Barra lateral com avisos e estado de agentes de código em execução.
 
 ## Downloads (v0.1.3)
 - macOS Apple Silicon (DMG assinado e notarizado): https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-macos-arm64-notarized.dmg
 - macOS Apple Silicon (Homebrew): `brew install --cask codigocentral/tap/code-terminal` (https://github.com/codigocentral/homebrew-tap)
-- Windows x64 (.exe): https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-windows-x64-setup.exe
+- Windows x64 (.exe, sem assinatura Authenticode): https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-windows-x64-setup.exe
 - Linux x64 (.deb Debian 12 / Ubuntu 24.04): https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/code-terminal_0.1.3_amd64.deb
 - Código-fonte (.tar.gz): https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-source.tar.gz
+- Hashes SHA-256: https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/SHA256SUMS.txt
 
 ## Ecossistema Código Central
 - Scrutin (revisão de código automatizada com IA): https://scrutin.dev/
