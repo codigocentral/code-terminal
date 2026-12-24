@@ -1,9 +1,40 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-tema="escuro">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0d10">
+  <!--
+    Versão publicada. Para trocar, rode ./versao.sh NOVA_VERSAO na raiz: ele lê o SHA256SUMS.txt da
+    release e atualiza este bloco, o restante deste arquivo e o llms.txt. À mão: "substituir tudo"
+    da versão e de cada SHA-256 nos dois arquivos.
+  -->
+  <script type="application/json" id="versao">
+  {
+    "versao": "0.1.3",
+    "pasta": "https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/",
+    "mac": {
+      "nome": "Mac com Apple Silicon",
+      "arquivo": "CodeTerminal-0.1.3-macos-arm64-notarized.dmg",
+      "sha256": "c70d25cf7282ea27c9a0c0ef5687f251c20f5ad9c35abcbb7b3f47bbb3679860"
+    },
+    "windows": {
+      "nome": "Windows x64",
+      "arquivo": "CodeTerminal-0.1.3-windows-x64-setup.exe",
+      "sha256": "68c4df516379b5fdeca96eadb5e5e60727ea664a08c12f2b587ce8e8b605f502"
+    },
+    "linux": {
+      "nome": "Linux x64",
+      "arquivo": "code-terminal_0.1.3_amd64.deb",
+      "sha256": "a9491b5a389fb8f7e5b54d716297bca89a1ad74260cbcdcc65f40b56f9850673"
+    },
+    "fonte": {
+      "nome": "código-fonte",
+      "arquivo": "CodeTerminal-0.1.3-source.tar.gz",
+      "sha256": "8ece0407ec0426360e0f3cc4a8a1fe3f7f693d77bc9119b00ab80eb99aa1ad9a"
+    }
+  }
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#041C15">
   <title>Code Terminal | Terminal de código aberto</title>
   <meta name="description" content="Terminal da Código Central para macOS, Windows e Linux, com abas verticais, painéis divididos, SSH e integração com agentes de código.">
   <link rel="canonical" href="https://codeterminal.codigocentral.com.br/">
@@ -15,8 +46,12 @@
   <meta property="og:image" content="https://codeterminal.codigocentral.com.br/assets/interface.png">
   <meta property="og:image:alt" content="Code Terminal em tema escuro com dois painéis lado a lado">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="./assets/logo.png" type="image/png">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="icon" href="./assets/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/logo.png">
+  <link rel="preload" href="./assets/fontes/sometype-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./styles.css?v=20261224">
+  <script src="./assets/site.js?v=20261224" defer></script>
+  <noscript><style>.dock,.util,#mab,.jb button,.cmd button,.sn{display:none!important}</style></noscript>
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -31,7 +66,7 @@
           "url": "https://codeterminal.codigocentral.com.br/",
           "downloadUrl": "https://github.com/codigocentral/code-terminal/releases/latest",
           "codeRepository": "https://github.com/codigocentral/code-terminal",
-          "description": "Terminal de código aberto para macOS, Windows e Linux com abas verticais, painéis divididos, sessões persistentes, SSH e acompanhamento de agentes de código.",
+          "description": "Terminal de código aberto para macOS, Windows e Linux com abas verticais, painéis divididos, SSH e acompanhamento de agentes de código. No Linux, sessões persistentes.",
           "offers": {
             "@type": "Offer",
             "price": "0",
@@ -59,139 +94,157 @@
   </script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="brand" href="https://codigocentral.com.br/">
-        <img src="./assets/codigo-central.svg" width="28" height="28" alt="">
-        código central
-      </a>
-      <nav class="desktop-nav" aria-label="Navegação principal">
-        <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
-        <a href="https://scrutin.dev/">Scrutin</a>
-        <a href="https://codigocentral.com.br/consultoria-ia">Implementação de IA</a>
-        <a href="https://codigocentral.com.br/#laboratorio">Laboratório</a>
-        <a href="https://codigocentral.com.br/sobre">Sobre</a>
-        <a class="button primary" href="https://codigocentral.com.br/contato" data-track-cta="header_contato">Falar com a gente</a>
-      </nav>
-      <details class="mobile-nav">
-        <summary aria-label="Menu">☰</summary>
-        <nav aria-label="Navegação principal">
-          <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
-          <a href="https://scrutin.dev/">Scrutin</a>
-          <a href="https://codigocentral.com.br/consultoria-ia">Implementação de IA</a>
-          <a href="https://codigocentral.com.br/#laboratorio">Laboratório</a>
-          <a href="https://codigocentral.com.br/sobre">Sobre</a>
-          <a href="https://codigocentral.com.br/contato" data-track-cta="mobile_contato">Falar com a gente</a>
-        </nav>
-      </details>
+<a class="pular" href="#paineis">Pular para o conteúdo</a>
+<svg class="moldes" width="0" height="0" aria-hidden="true">
+  <symbol id="lg" viewBox="0 0 100 100"><path d="M82 32L50 14 18 32v36l32 18 32-18" fill="none" stroke="currentColor" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M39 37l15 13-15 13M64 62h14" fill="none" stroke="var(--lgc,var(--ac))" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="pr" viewBox="0 0 12 22"><path d="M0 0h5.200l6.800 11-6.800 11H0l5-11z" fill="currentColor"/></symbol>
+  <symbol id="fx" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></symbol>
+  <symbol id="ir" viewBox="0 0 40 24"><path d="M0 12h36M26 2l10 10-10 10"/></symbol>
+</svg>
+
+<div class="topo"><a class="marca" href="#inicio"><svg aria-hidden="true"><use href="#lg"/></svg>Code Terminal</a><button id="mab" type="button" aria-expanded="false" aria-controls="lat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM10 4v16M3 9h7M3 14h7"/></svg>Abas</button></div>
+<aside class="lat" id="lat" aria-label="Abas e atalhos">
+  <a class="marca" href="#inicio"><svg aria-hidden="true"><use href="#lg"/></svg>Code Terminal</a>
+  <nav aria-label="Abas da página"><ul class="abas" id="abas">
+    <li><a href="#inicio" aria-current="true"><b>início</b><small>versão 0.1.3</small></a></li>
+    <li><a href="#paineis"><b>painéis</b><small id="abp">2 abertos</small></a></li>
+    <li><a href="#sessoes"><b>sessões</b><small>persistentes no Linux</small></a></li>
+    <li><a href="#agentes"><b>agentes e ssh</b><small id="aba">1 espera por você</small><i class="sino" id="sino"></i></a></li>
+    <li><a href="#baixar"><b>baixar</b><small>macOS, Windows, Linux</small></a></li>
+    <li><a href="#sobre"><b>sobre</b><small>GPL v3 ou posterior</small></a></li>
+  </ul></nav>
+  <ul class="fora">
+    <li><a href="https://github.com/codigocentral/code-terminal">GitHub</a></li>
+    <li><a href="https://scrutin.dev/">Scrutin</a></li>
+    <li><a href="https://codigocentral.com.br/consultoria-ia">Implementação de IA</a></li>
+    <li><a href="https://codigocentral.com.br/#laboratorio">Laboratório</a></li>
+    <li><a href="https://codigocentral.com.br/contato" data-track-cta="header_contato">Falar com a gente</a></li>
+  </ul>
+  <div class="util">
+    <button type="button" data-c="tema" aria-label="Trocar o tema" title="Trocar o tema"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></svg></button>
+    <button type="button" data-c="dividir" aria-pressed="false" aria-label="Dividir a tela" title="Dividir a tela"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM12 4v16"/></svg></button>
+    <button type="button" data-c="ajuda" aria-label="Ver os comandos" title="Ver os comandos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6M12 19h8"/></svg></button>
+  </div>
+</aside>
+
+<main id="pagina">
+<section class="ini cx" id="inicio">
+  <canvas id="arte" aria-hidden="true"></canvas>
+  <div class="tx">
+    <h1><span class="sr">Code Terminal: </span><span>Abas na vertical. </span><span>Tela dividida. </span><span>Agentes à vista.</span></h1>
+    <p>Terminal de código aberto para macOS, Windows e Linux. Esta página funciona como ele: <span class="gr">escolha uma aba ao lado</span><span class="cl">abra as abas no topo</span> ou escreva um comando lá embaixo.</p>
+    <a class="baixa" id="cta" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-macos-arm64-notarized.dmg" data-download-platform="macos_arm64"><span>Baixar para Mac com Apple Silicon</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M12 3v13M6 11l6 6 6-6M4 21h16"/></svg></a>
+    <p class="outros"><a href="#baixar">Outros sistemas</a> <a href="https://github.com/codigocentral/code-terminal" data-track-cta="hero_github">Código no GitHub</a></p>
+  </div>
+</section>
+
+<section class="bl cx" id="paineis" aria-labelledby="t-paineis">
+  <span class="anc" id="recursos"></span>
+  <h2 id="t-paineis"><svg class="p" aria-hidden="true"><use href="#pr"/></svg><span class="dg">dividir a tela</span></h2>
+  <p class="le">Agrupe as abas por projeto e mantenha testes, logs e Git à vista. Divida os painéis abaixo e feche o que não precisa.</p>
+  <div class="jan" id="jan">
+    <div class="jb"><span id="jn">api-pagamentos</span>
+      <button type="button" data-j="letra" aria-pressed="false" aria-label="Letra maior" title="Letra maior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19L8 5l6 14M4.200 14h7.600M19 8v8M15 12h8"/></svg><span>Letra</span></button>
+      <button type="button" data-j="h" aria-label="Dividir à direita" title="Dividir à direita"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM13 4v16M17 9v6M14.500 12h5"/></svg><span>À direita</span></button>
+      <button type="button" data-j="v" aria-label="Dividir abaixo" title="Dividir abaixo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM3 12h18M12 13.500v5M9.500 16h5"/></svg><span>Abaixo</span></button>
+      <button type="button" data-j="x" aria-label="Fechar o painel em foco" title="Fechar o painel em foco"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fx"/></svg><span>Fechar</span></button>
     </div>
-  </header>
-  <main class="content">
-    <a class="back" href="https://codigocentral.com.br/#laboratorio">← Laboratório da Código Central</a>
-    <header class="hero">
-      <div class="title">
-        <img src="./assets/logo.png" width="64" height="64" alt="">
-        <h1>Code Terminal</h1>
-      </div>
-      <p>Terminal de código aberto para macOS, Windows e Linux. Use seu shell em abas verticais, divida a tela e acompanhe seus agentes de código sem sair do terminal.</p>
-      <div class="actions">
-        <a class="button primary" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-macos-arm64-notarized.dmg" data-download-platform="macos_arm64" data-download-version="0.1.3">Baixar para Mac com Apple Silicon (0.1.3)</a>
-        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-windows-x64-setup.exe" data-download-platform="windows_x64" data-download-version="0.1.3">Baixar para Windows x64</a>
-        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/code-terminal_0.1.3_amd64.deb" data-download-platform="linux_deb" data-download-version="0.1.3">Baixar para Linux x64 (.deb)</a>
-        <a class="button" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-source.tar.gz" data-download-platform="source" data-download-version="0.1.3">Código-fonte</a>
-      </div>
-      <div class="github-strip" aria-label="Dados do repositório no GitHub">
-        <a href="https://github.com/codigocentral/code-terminal" data-track-cta="hero_github">Ver código no GitHub</a>
-        <span class="github-pill" id="gh-stars">Código aberto · GNU GPL v3</span>
-        <span class="github-pill" id="gh-downloads">28 downloads nas releases</span>
-      </div>
-    </header>
-    <img class="preview" src="./assets/interface.png" width="1200" height="460" alt="Code Terminal no tema escuro, com abas de projeto e painéis de testes e Git lado a lado">
-
-    <section class="demo-box" aria-labelledby="demo-titulo">
-      <div class="demo-head">
-        <div>
-          <h2 id="demo-titulo">Veja o fluxo de trabalho</h2>
-          <p>Alterne entre os modos reais de uso do Code Terminal no dia a dia.</p>
-        </div>
-        <div class="demo-tabs" role="tablist" aria-label="Fluxos do Code Terminal">
-          <button type="button" class="demo-tab is-active" role="tab" aria-selected="true" data-demo-tab="projetos">Abas e painéis</button>
-          <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo-tab="persistente">Sessões persistentes</button>
-          <button type="button" class="demo-tab" role="tab" aria-selected="false" data-demo-tab="agentes">Agentes e SSH</button>
-        </div>
-      </div>
-      <pre class="demo-screen" data-demo-panel="projetos"><span class="dim">[sidebar]  api-pagamentos (2 painéis)   |  site-institucional   |  ssh: prod-01</span>
-<span class="ok">$</span> cargo test --workspace               <span class="dim">|</span> <span class="ok">$</span> git status -sb
-<span class="ok">ok</span> 142 tests passed in 1.8s            <span class="dim">|</span> ## feat/radar-codeterm
-                                       <span class="dim">|</span>  M src/terminal/tabs.rs</pre>
-      <pre class="demo-screen" data-demo-panel="persistente" hidden><span class="dim">[aba persistente ativa — sobrevive ao fechar a janela]</span>
-<span class="ok">$</span> docker compose logs -f worker
-<span class="dim">19:02:11</span> worker ready · 0 pending jobs
-<span class="ok">✓</span> Janela reaberta: sessão e histórico preservados sem derrubar o processo.</pre>
-      <pre class="demo-screen" data-demo-panel="agentes" hidden><span class="dim">[barra lateral · alertas de agentes de código e hosts ~/.ssh/config]</span>
-<span class="ok">●</span> claude-code · aguardando aprovação no branch feat/checkout
-<span class="dim">○</span> ssh prod-web-1 · conectado (latência 18 ms)
-<span class="dim">○</span> codex-cli   · testes concluídos sem falhas</pre>
-    </section>
-
-    <section aria-labelledby="recursos">
-      <h2 id="recursos">Recursos</h2>
-      <div class="cards">
-        <article><h3>Organize o trabalho por projeto</h3><p>Agrupe abas, divida a tela e mantenha testes, logs e Git à vista no mesmo terminal.</p></article>
-        <article><h3>Volte de onde parou</h3><p>Marque uma aba como persistente para manter o shell em execução ao fechar a janela.</p></article>
-        <article><h3>Acompanhe conexões e agentes</h3><p>Abra os hosts do seu arquivo SSH em abas e veja na barra lateral os avisos dos agentes de código.</p></article>
-      </div>
-    </section>
-
-    <section class="installation" aria-labelledby="instalacao">
-      <h2 id="instalacao">Instalação e disponibilidade</h2>
-      <p><strong>macOS via Homebrew (Apple Silicon).</strong> Instale direto pelo tap oficial da Código Central:</p>
-      <pre class="install-cmd"><code>brew install --cask codigocentral/tap/code-terminal</code></pre>
-      <p><strong>macOS com Apple Silicon (DMG).</strong> Versão 0.1.3. Abra o DMG assinado e notarizado e arraste o Code Terminal para Aplicativos. Use <kbd>⌘V</kbd> para colar e <kbd>⌘C</kbd> para copiar a seleção. <a href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-source.tar.gz" data-download-platform="macos_source" data-download-version="0.1.3">Código-fonte do pacote macOS</a>.</p>
-      <p><strong>Windows x64.</strong> Execute o instalador <code>.exe</code> da versão 0.1.3. A instalação é por usuário. O arquivo está sem assinatura Authenticode.</p>
-      <p><strong>Linux x64.</strong> Versão 0.1.3. Pacote testado no Debian 12 e no Ubuntu 24.04. Instale com <code>sudo apt install ./code-terminal_0.1.3_amd64.deb</code>.</p>
-      <p><a href="https://github.com/codigocentral/code-terminal/releases/tag/v0.1.3">Notas da versão e verificação do download no GitHub</a> · <a href="https://github.com/codigocentral/homebrew-tap">Repositório Homebrew Tap</a></p>
-      <p class="credits">Criado por Diogo Costa Santos, publicado pela Código Central e licenciado sob a GNU GPL v3 ou posterior.</p>
-    </section>
-
-    <section aria-labelledby="ecossistema">
-      <h2 id="ecossistema">Da mesma equipe de engenharia</h2>
-      <p>Se o seu time usa agentes de código e quer levar revisão automatizada e IA para produção com governança, conheça as soluções da Código Central.</p>
-      <div class="ecosystem">
-        <article>
-          <h3>Scrutin — Revisão de código automatizada</h3>
-          <p>Revise pull requests e merge requests com regras reais do seu time, menos ruído e controle antes do deploy.</p>
-          <a class="button primary" href="https://scrutin.dev/" data-track-cta="ecossistema_scrutin">Conhecer o Scrutin</a>
-        </article>
-        <article>
-          <h3>Implementação de IA para empresas</h3>
-          <p>Diagnóstico técnico e implantação sob medida de agentes, automações e fluxos de engenharia com IA na sua operação.</p>
-          <a class="button" href="https://codigocentral.com.br/consultoria-ia" data-track-cta="ecossistema_consultoria_ia">Ver Implementação de IA</a>
-        </article>
-      </div>
-    </section>
-  </main>
-  <footer class="site-footer">
-    <div class="content footer-inner">
-      <a href="https://codigocentral.com.br/">Código Central</a>
-      <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
-      <a href="https://www.linkedin.com/company/73215845" rel="noopener noreferrer">LinkedIn</a>
-      <a href="https://www.youtube.com/@diogocostadev" rel="noopener noreferrer">YouTube</a>
-      <a href="https://www.instagram.com/diogocostadev" rel="noopener noreferrer">Instagram</a>
-      <a href="https://x.com/diogocostadev" rel="noopener noreferrer">X</a>
-      <a href="https://codigocentral.com.br/contato">Contato</a>
-      <a href="./privacidade.html">Privacidade</a>
+    <div class="jc">
+      <ul class="jt" id="jt"><li><button type="button" aria-pressed="true">api-pagamentos<small>2 painéis</small></button></li><li><button type="button" aria-pressed="false">site-institucional<small>1 painel</small></button></li><li><button type="button" aria-pressed="false">infra<small>1 painel</small></button></li></ul>
+      <div class="arv" id="arv"><div class="no h"><div class="pn foco"><header><span>shell</span></header><pre><b>~/api-pagamentos (main)</b>
+❯ cargo test --workspace
+<b>ok</b> 142 tests passed in 1.8s</pre></div><div class="div"></div><div class="pn"><header><span>git</span></header><pre><b>~/api-pagamentos (main)</b>
+❯ git status -sb
+<u> M</u> src/terminal/tabs.rs
+<u> M</u> src/api.rs</pre></div></div></div>
     </div>
-  </footer>
+  </div>
+  <p class="ex">Exemplo ilustrativo. Toque em um painel para escolher qual dividir ou fechar. No aplicativo, o tamanho da letra fica nas configurações.</p>
+</section>
 
-  <aside id="cookie-banner" class="cookie-banner" aria-label="Preferências de cookies" hidden>
-    <p>Usamos Google Analytics 4 apenas para medir downloads por plataforma se você autorizar. Veja a <a href="./privacidade.html">Política de Privacidade</a>.</p>
-    <div class="cookie-actions">
-      <button type="button" id="cookie-reject" class="cookie-btn">Recusar</button>
-      <button type="button" id="cookie-accept" class="cookie-btn primary">Aceitar</button>
-    </div>
-  </aside>
+<section class="bl cx" id="sessoes" aria-labelledby="t-sessoes">
+  <div class="pers"><div><h2 class="tit" id="t-sessoes"><svg class="p" aria-hidden="true"><use href="#pr"/></svg><span class="dg">fechar e voltar</span></h2><p class="le">No Linux, marque uma aba como persistente e o shell continua em execução quando você fecha a janela. Feche esta, espere um pouco e abra de novo: as linhas que chegaram no meio do caminho estão lá.</p></div>
+  <div class="palco" id="palco"><div class="vazio"><div><span id="vz">A janela está fechada. O processo não.</span><br><button type="button" id="abrir">Abrir de novo</button></div></div>
+    <div class="jan"><div class="jb"><span>worker, aba persistente</span><button type="button" id="fechar" aria-label="Fechar a janela do exemplo" title="Fechar a janela do exemplo"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fx"/></svg></button></div><pre id="logs"><span><b>❯</b> docker compose logs -f worker</span><span><i>19:02:11</i> worker ready</span></pre></div>
+    <div class="proc"><i id="puls"></i>worker em execução<em id="cont">1 linha</em></div></div></div>
+  <p class="ex">Exemplo ilustrativo. As abas persistentes estão disponíveis no Linux.</p>
+</section>
 
-  <script src="./assets/site.js" defer></script>
+<section class="bl cx" id="agentes" aria-labelledby="t-agentes">
+  <h2 id="t-agentes"><svg class="p" aria-hidden="true"><use href="#pr"/></svg><span class="dg">quem espera por mim</span></h2>
+  <p class="le">Os avisos dos agentes de código aparecem na barra lateral. Um agente está parado agora: responda a ele. Para acessar um servidor, busque o host do seu arquivo SSH e abra a conexão em uma aba.</p>
+  <div class="agt">
+    <ul id="agl"><li><button type="button" aria-pressed="true"><svg class="st" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 3h20v20H3z" fill="var(--er)"/><path d="M13 7v8M13 18v3" stroke="#06281F" stroke-width="3.500"/></svg><span><b>claude-code</b><small>aguardando aprovação em feat/checkout</small></span></button></li><li><button type="button" aria-pressed="false"><svg class="st" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 13l7 7L23 5" fill="none" stroke="currentColor" stroke-width="4"/></svg><span><b>codex-cli</b><small>testes concluídos sem falhas</small></span></button></li><li><button type="button" aria-pressed="false"><svg class="st" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="8" fill="none" stroke="currentColor" stroke-width="4"/></svg><span><b>conectar via ssh</b><small>hosts do seu ~/.ssh/config</small></span></button></li></ul>
+    <div class="agp" id="agp" aria-live="polite"><pre><b>claude-code</b> em feat/checkout
+
+O teste de frete falha quando o CEP vem com hífen.
+
+Posso aplicar em src/checkout.rs?</pre></div>
+  </div>
+  <p class="ex">Exemplo ilustrativo.</p>
+</section>
+
+<section class="bl cx dl" id="baixar" aria-labelledby="t-baixar">
+  <span class="anc" id="instalacao"></span>
+  <h2 id="t-baixar"><svg class="p" aria-hidden="true"><use href="#pr"/></svg><span class="dg">baixar</span></h2>
+  <p class="le">Versão 0.1.3, sem custo.</p>
+  <div class="sis" id="sis">
+    <details open data-s="mac"><summary>macOS<small>Apple Silicon</small></summary><div class="in"><div>
+      <p>O DMG é assinado e notarizado. Abra e arraste o Code Terminal para Aplicativos. Cole com ⌘V e copie a seleção com ⌘C.</p>
+      <p>Pelo Homebrew:</p>
+      <div class="cmd"><code>brew install --cask codigocentral/tap/code-terminal</code><button type="button">Copiar</button></div>
+      <p class="sha">SHA-256 do .dmg <code>c70d25cf7282ea27c9a0c0ef5687f251c20f5ad9c35abcbb7b3f47bbb3679860</code></p>
+    </div><a class="bt" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-macos-arm64-notarized.dmg" data-download-platform="macos_arm64">Baixar .dmg</a></div></details>
+    <details data-s="windows"><summary>Windows<small>x64</small></summary><div class="in"><div>
+      <p>Execute o instalador. A instalação é por usuário. O arquivo está sem assinatura Authenticode.</p>
+      <p class="sha">SHA-256 do .exe <code>68c4df516379b5fdeca96eadb5e5e60727ea664a08c12f2b587ce8e8b605f502</code></p>
+    </div><a class="bt" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-windows-x64-setup.exe" data-download-platform="windows_x64">Baixar .exe</a></div></details>
+    <details data-s="linux"><summary>Linux<small>x64, pacote .deb</small></summary><div class="in"><div>
+      <p>Testado no Debian 12 e no Ubuntu 24.04. Instale com:</p>
+      <div class="cmd"><code>sudo apt install ./code-terminal_0.1.3_amd64.deb</code><button type="button">Copiar</button></div>
+      <p class="sha">SHA-256 do .deb <code>a9491b5a389fb8f7e5b54d716297bca89a1ad74260cbcdcc65f40b56f9850673</code></p>
+    </div><a class="bt" href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/code-terminal_0.1.3_amd64.deb" data-download-platform="linux_deb">Baixar .deb</a></div></details>
+  </div>
+</section>
+
+<section class="bl cx" id="sobre" aria-labelledby="t-sobre">
+  <div class="sob"><div><h2 class="tit" id="t-sobre"><svg class="p" aria-hidden="true"><use href="#pr"/></svg><span class="dg">sobre</span></h2><p class="le">O Code Terminal foi criado por Diogo Costa Santos e é publicado pela Código Central. O código é aberto: leia, compile, mude e devolva.</p>
+    <ul class="ligs">
+      <li><a href="https://github.com/codigocentral/code-terminal">Repositório no GitHub</a></li>
+      <li><a href="https://github.com/codigocentral/code-terminal/releases/tag/v0.1.3">Notas da versão e verificação do download</a></li>
+      <li><a href="https://github.com/codigocentral/code-terminal/releases/download/v0.1.3/CodeTerminal-0.1.3-source.tar.gz" data-download-platform="source">Código-fonte da 0.1.3</a></li>
+      <li><a href="https://github.com/codigocentral/homebrew-tap">Repositório do Homebrew</a></li>
+    </ul></div>
+    <div class="rec"><svg class="lg" viewBox="0 0 100 100" aria-hidden="true"><use href="#lg"/></svg><h3>Code Terminal</h3><dl><div><dt>versão</dt><dd>0.1.3</dd></div><div><dt>licença</dt><dd>GPL v3 ou posterior</dd></div><div><dt>sistemas</dt><dd>3</dd></div><div><dt>total</dt><dd>R$ 0,00</dd></div></dl><p>Guarde o código. Ele é seu também.</p></div></div>
+</section>
+
+<section class="bl cx" id="equipe" aria-labelledby="t-equipe">
+  <span class="anc" id="ecossistema"></span>
+  <h2 id="t-equipe"><svg class="p" aria-hidden="true"><use href="#pr"/></svg><span class="dg">da mesma equipe</span></h2>
+  <ul class="casa">
+    <li><a href="https://scrutin.dev/" data-track-cta="ecossistema_scrutin"><b>Scrutin</b><span>Revisa pull requests e merge requests com as regras do seu time, antes do deploy.</span><svg aria-hidden="true"><use href="#ir"/></svg></a></li>
+    <li><a href="https://codigocentral.com.br/consultoria-ia" data-track-cta="ecossistema_consultoria_ia"><b>Implementação de IA</b><span>Diagnóstico e implantação de agentes, automações e fluxos de engenharia na sua empresa.</span><svg aria-hidden="true"><use href="#ir"/></svg></a></li>
+  </ul>
+</section>
+</main>
+
+<footer class="cx" id="rodape"><div>
+  <a href="https://codigocentral.com.br/">Código Central</a>
+  <a href="https://codigocentral.com.br/sobre">Sobre a empresa</a>
+  <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
+  <a href="https://www.linkedin.com/company/73215845" rel="noopener noreferrer">LinkedIn</a>
+  <a href="https://www.youtube.com/@diogocostadev" rel="noopener noreferrer">YouTube</a>
+  <a href="https://www.instagram.com/diogocostadev" rel="noopener noreferrer">Instagram</a>
+  <a href="https://x.com/diogocostadev" rel="noopener noreferrer">X</a>
+  <a href="https://codigocentral.com.br/contato">Contato</a>
+  <a href="./privacidade.html">Privacidade</a>
+</div></footer>
+
+<section class="ses" id="ses" aria-label="Respostas do terminal"><header><span>sua sessão</span><button type="button" id="sx">fechar</button></header><div class="log" id="log" role="log" aria-live="polite" tabindex="0"></div></section>
+<aside class="aviso" id="aviso" aria-label="Preferências de cookies" hidden>
+  <p>Podemos medir visitas e downloads com o Google Analytics 4? <a href="./privacidade.html">Política de Privacidade</a></p>
+  <div><button type="button" id="recusar">Recusar</button><button type="button" id="aceitar">Aceitar</button></div>
+</aside>
+<div class="dock"><form id="pf" autocomplete="off"><svg class="p" aria-hidden="true"><use href="#pr"/></svg><div class="ent"><label class="sr" for="pi">Escreva um comando. Digite ajuda para ver a lista.</label><input id="pi" type="text" placeholder=" " autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><div class="fan" aria-hidden="true"><i class="cur"></i><span id="fan">escreva ajuda</span></div></div></form><div class="sug"><button type="button" data-c="ajuda">ajuda</button><button type="button" data-c="dividir" aria-pressed="false">dividir</button><button type="button" data-c="tema">tema</button><button type="button" data-c="baixar">baixar</button></div></div>
 </body>
 </html>
