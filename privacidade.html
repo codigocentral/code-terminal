@@ -1,51 +1,55 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-tema="escuro" class="simples">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0b0d10">
+  <meta name="theme-color" content="#041C15">
   <title>Política de Privacidade | Code Terminal</title>
   <meta name="description" content="Como a página do Code Terminal trata cookies, medição de downloads via Google Analytics 4 e privacidade.">
   <link rel="canonical" href="https://codeterminal.codigocentral.com.br/privacidade.html">
-  <link rel="icon" href="./assets/logo.png" type="image/png">
-  <link rel="stylesheet" href="./styles.css">
+  <link rel="icon" href="./assets/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/logo.png">
+  <link rel="preload" href="./assets/fontes/sometype-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./styles.css?v=20261224">
 </head>
 <body>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="brand" href="./">
-        <img src="./assets/codigo-central.svg" width="28" height="28" alt="">
-        código central
-      </a>
-      <nav class="desktop-nav" aria-label="Navegação principal">
-        <a href="./">Code Terminal</a>
-        <a href="https://github.com/codigocentral/code-terminal">GitHub</a>
-        <a href="https://codigocentral.com.br/contato">Contato</a>
-      </nav>
-    </div>
-  </header>
-  <main class="content">
-    <a class="back" href="./">← Voltar para o Code Terminal</a>
-    <article class="installation">
-      <h1>Política de Privacidade — Code Terminal</h1>
-      <p>Esta página explica como a página web <code>codeterminal.codigocentral.com.br</code> utiliza cookies e ferramentas de medição.</p>
-      <h2>1. Aplicativo Code Terminal</h2>
-      <p>O aplicativo desktop Code Terminal é software livre licenciado sob a GNU GPL v3. Ele roda localmente na sua máquina e não envia dados de uso ou conteúdo do seu terminal para a Código Central.</p>
-      <h2>2. Medição na página web (somente com consentimento)</h2>
-      <p>Utilizamos o <strong>Google Analytics 4 (GA4)</strong> exclusivamente para medir visitas e cliques nos botões de download por plataforma (macOS, Windows, Linux e código-fonte) e nos links de produto.</p>
-      <p>O script do Google Analytics 4 <strong>não é carregado automaticamente</strong>: ele só é ativado se você clicar em <strong>"Aceitar"</strong> no aviso de cookies exibido no rodapé da página. Se você clicar em <strong>"Recusar"</strong> ou ignorar o aviso, nenhum cookie de medição ou script do Google Analytics é carregado.</p>
-      <h2>3. Armazenamento da sua preferência</h2>
-      <p>Guardamos apenas a sua escolha de consentimento (<code>accepted</code> ou <code>rejected</code>) no <code>localStorage</code> do seu navegador, sob a chave <code>codeterm_cookie_consent</code>, para não repetir o aviso a cada visita. Você pode revogar essa escolha a qualquer momento limpando os dados deste site no navegador.</p>
-      <h2>4. Política geral e contato (LGPD)</h2>
-      <p>Para exercer seus direitos previstos na LGPD ou consultar a política institucional completa da Código Central, acesse <a href="https://codigocentral.com.br/PoliticaDePrivacidade">codigocentral.com.br/PoliticaDePrivacidade</a> ou escreva para <a href="mailto:privacidade@codigocentral.dev">privacidade@codigocentral.dev</a>.</p>
-    </article>
-  </main>
-  <footer class="site-footer">
-    <div class="content footer-inner">
-      <a href="./">Code Terminal</a>
-      <a href="https://codigocentral.com.br/">Código Central</a>
-      <a href="https://codigocentral.com.br/PoliticaDePrivacidade">Política institucional</a>
-    </div>
-  </footer>
+<a class="pular" href="#texto">Pular para o conteúdo</a>
+<svg class="moldes" width="0" height="0" aria-hidden="true">
+  <symbol id="lg" viewBox="0 0 100 100"><path d="M82 32L50 14 18 32v36l32 18 32-18" fill="none" stroke="currentColor" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M39 37l15 13-15 13M64 62h14" fill="none" stroke="var(--ac)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div class="topo"><a class="marca" href="./"><svg aria-hidden="true"><use href="#lg"/></svg>Code Terminal</a></div>
+<aside class="lat" aria-label="Navegação">
+  <a class="marca" href="./"><svg aria-hidden="true"><use href="#lg"/></svg>Code Terminal</a>
+  <nav aria-label="Páginas do site"><ul class="abas">
+    <li><a href="./"><b>início</b><small>voltar ao terminal</small></a></li>
+    <li><a href="./#baixar"><b>baixar</b><small>macOS, Windows, Linux</small></a></li>
+    <li><a href="./privacidade.html" aria-current="page"><b>privacidade</b><small>cookies e medição</small></a></li>
+  </ul></nav>
+  <ul class="fora">
+    <li><a href="https://github.com/codigocentral/code-terminal">GitHub</a></li>
+    <li><a href="https://codigocentral.com.br/contato">Falar com a gente</a></li>
+  </ul>
+</aside>
+
+<main class="texto cx" id="texto">
+  <a class="voltar" href="./">Voltar para o Code Terminal</a>
+  <h1>Política de Privacidade</h1>
+  <p>Esta página explica como a página web <code>codeterminal.codigocentral.com.br</code> utiliza cookies e ferramentas de medição.</p>
+  <h2>1. Aplicativo Code Terminal</h2>
+  <p>O aplicativo desktop Code Terminal é software livre licenciado sob a GNU GPL v3. Ele roda localmente na sua máquina e não envia dados de uso ou conteúdo do seu terminal para a Código Central.</p>
+  <h2>2. Medição na página web (somente com consentimento)</h2>
+  <p>Utilizamos o <strong>Google Analytics 4 (GA4)</strong> exclusivamente para medir visitas e cliques nos botões de download por plataforma (macOS, Windows, Linux e código-fonte) e nos links de produto.</p>
+  <p>O script do Google Analytics 4 <strong>não é carregado automaticamente</strong>: ele só é ativado se você clicar em <strong>"Aceitar"</strong> no aviso de cookies exibido no rodapé da página. Se você clicar em <strong>"Recusar"</strong> ou ignorar o aviso, nenhum cookie de medição ou script do Google Analytics é carregado.</p>
+  <h2>3. Armazenamento da sua preferência</h2>
+  <p>Guardamos apenas a sua escolha de consentimento (<code>accepted</code> ou <code>rejected</code>) no <code>localStorage</code> do seu navegador, sob a chave <code>codeterm_cookie_consent</code>, para não repetir o aviso a cada visita. Você pode revogar essa escolha a qualquer momento limpando os dados deste site no navegador.</p>
+  <h2>4. Política geral e contato (LGPD)</h2>
+  <p>Para exercer seus direitos previstos na LGPD ou consultar a política institucional completa da Código Central, acesse <a href="https://codigocentral.com.br/PoliticaDePrivacidade">codigocentral.com.br/PoliticaDePrivacidade</a> ou escreva para <a href="mailto:privacidade@codigocentral.dev">privacidade@codigocentral.dev</a>.</p>
+</main>
+<footer class="cx"><div>
+  <a href="./">Code Terminal</a>
+  <a href="https://codigocentral.com.br/">Código Central</a>
+  <a href="https://codigocentral.com.br/PoliticaDePrivacidade">Política institucional</a>
+</div></footer>
 </body>
 </html>
